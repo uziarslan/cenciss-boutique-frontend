@@ -354,13 +354,17 @@ export const buildReceiptEscPos = (
   { generatedAt = new Date() } = {},
 ) => {
   const items = transaction.items || [];
+  const exchangeReceipt = transaction.exchangeReceipt || null;
   const orderType = transaction.orderType || 'dine-in';
-  const orderTypeLabel = ORDER_TYPE_LABEL[orderType] || 'Dine-In';
+  const orderTypeLabel = exchangeReceipt ? 'Exchange' : ORDER_TYPE_LABEL[orderType] || 'Dine-In';
   const isDineIn = orderType === 'dine-in';
   const isDelivery = orderType === 'delivery';
   const tableNumber = transaction.tableNumber ? String(transaction.tableNumber).trim() : '';
   const customer = transaction.customer || null;
-  const deliveryAddress = transaction.deliveryAddress || null;
+  const deliveryAddress = transaction.deliveryAddress || (transaction.deliveryAddressText ? { street: transaction.deliveryAddressText } : null);
+  const deliveryPayments = Array.isArray(transaction.deliveryPayments) ? transaction.deliveryPayments : [];
+  const deliveryPaid = Number(transaction.amountPaid ?? deliveryPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0));
+  const deliveryBalance = Number(transaction.balanceDue ?? Math.max(0, Number(transaction.totalAmount || 0) - deliveryPaid));
 
   const subtotal = Number(transaction.subtotal || 0);
   const taxAmount = Number(transaction.taxAmount || 0);
@@ -429,7 +433,7 @@ export const buildReceiptEscPos = (
   data += BOLD_OFF;
   data += line('');
   data += BOLD_ON;
-  data += line('CUSTOMER BILL');
+  data += line(exchangeReceipt ? 'EXCHANGE RECEIPT' : 'CUSTOMER BILL');
   data += BOLD_OFF;
   data += line('');
   data += divider();
@@ -444,6 +448,11 @@ export const buildReceiptEscPos = (
   if (transaction.assignedRider?.name) data += line(`Rider: ${transaction.assignedRider.name}`);
   if (orderType !== 'foodpanda' && customer?.name) data += line(`Customer: ${customer.name}`);
   if (orderType !== 'foodpanda' && customer?.phone) data += line(`Phone: ${customer.phone}`);
+  if (exchangeReceipt) {
+    data += line(`Exchange #: ${exchangeReceipt.exchangeNumber || transaction.transactionNumber || '-'}`);
+    data += line(`Original receipt: ${exchangeReceipt.originalReceipt || '-'}`);
+    if (exchangeReceipt.replacementReceipt) data += line(`Replacement receipt: ${exchangeReceipt.replacementReceipt}`);
+  }
   if (orderType === 'foodpanda') {
     data += line(`Foodpanda Order #: ${transaction.foodPandaOrderNumber || transaction.foodPandaReference || '-'}`);
     data += line(`Foodpanda Customer: ${transaction.foodPandaCustomerName || '-'}`);
@@ -461,9 +470,20 @@ export const buildReceiptEscPos = (
   }
   data += divider();
 
+  if (exchangeReceipt) {
+    data += BOLD_ON;
+    data += line('RETURNED ITEMS');
+    data += BOLD_OFF;
+    (exchangeReceipt.returnedItems || []).forEach((item) => {
+      data += line(toAscii(item.name || '-'));
+      data += columns(`  ${Number(item.quantity || 0)} x ${fmtPKR(item.unitPrice)}`, fmtPKR(item.lineTotal));
+    });
+    data += divider();
+  }
+
   // Items header
   data += BOLD_ON;
-  data += columns('ITEM / QTY x PRICE', 'AMOUNT');
+  data += columns(exchangeReceipt ? 'REPLACEMENT ITEMS' : 'ITEM / QTY x PRICE', 'AMOUNT');
   data += BOLD_OFF;
 
   items.forEach((item) => {
@@ -478,12 +498,12 @@ export const buildReceiptEscPos = (
   if (!items.length) data += line('No items');
   data += divider();
 
-  data += columns('Items', itemCount);
-  data += columns('Subtotal', fmtPKR(subtotal));
-  if (taxAmount > 0) data += columns(taxLabel, fmtPKR(taxAmount));
-  if (serviceChargeAmount > 0) data += columns(serviceChargeLabel, fmtPKR(serviceChargeAmount));
+  data += columns(exchangeReceipt ? 'Replacement items' : 'Items', itemCount);
+  data += columns(exchangeReceipt ? 'Replacement subtotal' : 'Subtotal', fmtPKR(subtotal));
+  if (!exchangeReceipt && taxAmount > 0) data += columns(taxLabel, fmtPKR(taxAmount));
+  if (!exchangeReceipt && serviceChargeAmount > 0) data += columns(serviceChargeLabel, fmtPKR(serviceChargeAmount));
   if (Number(transaction.deliveryChargeAmount) > 0) data += columns('Delivery', fmtPKR(transaction.deliveryChargeAmount));
-  if (orderType !== 'foodpanda' && paymentMethod !== 'foodpanda' && discountAmount > 0) {
+  if (!exchangeReceipt && orderType !== 'foodpanda' && paymentMethod !== 'foodpanda' && discountAmount > 0) {
     data += columns(discountLabel, `-${fmtPKR(discountAmount)}`);
   }
   if (orderType !== 'foodpanda' && paymentMethod !== 'foodpanda' && transaction.pointsRedeemed > 0) {
@@ -498,7 +518,32 @@ export const buildReceiptEscPos = (
 
   // Payment block. Held table bills deliberately omit the payment method because
   // the guest has not selected one yet.
-  if (transaction.status === 'held') {
+  if (exchangeReceipt) {
+    data += columns('Returned value', fmtPKR(exchangeReceipt.returnedValue));
+    data += columns('Replacement total', fmtPKR(exchangeReceipt.replacementValue));
+    if (Number(exchangeReceipt.amountCollected || 0) > 0) {
+      const method = exchangeReceipt.paymentMethod === 'online-transfer' ? 'Online transfer' : exchangeReceipt.paymentMethod === 'card' ? 'Card' : 'Cash';
+      data += columns(`Balance collected (${method})`, fmtPKR(exchangeReceipt.amountCollected));
+      if (exchangeReceipt.paymentMethod === 'cash' && Number(exchangeReceipt.cashTendered || 0) > Number(exchangeReceipt.amountCollected || 0)) {
+        data += columns('Cash received', fmtPKR(exchangeReceipt.cashTendered));
+        data += columns('Change returned', fmtPKR(Number(exchangeReceipt.cashTendered) - Number(exchangeReceipt.amountCollected)));
+      }
+    }
+    if (exchangeReceipt.storeCreditIssued) {
+      data += columns('Store credit issued', fmtPKR(exchangeReceipt.storeCreditIssued.issuedAmount || exchangeReceipt.returnedValue - exchangeReceipt.replacementValue));
+      data += line(`Credit code: ${exchangeReceipt.storeCreditIssued.code || '-'}`);
+      data += columns('Available credit', fmtPKR(exchangeReceipt.storeCreditIssued.balance));
+    }
+    if (exchangeReceipt.reason) data += line(`Reason: ${toAscii(exchangeReceipt.reason)}`);
+    if (Number(exchangeReceipt.amountCollected || 0) <= 0 && !exchangeReceipt.storeCreditIssued) data += line('Balance: Even exchange');
+  } else if (transaction.status === 'held' && isDelivery) {
+    deliveryPayments.forEach((payment) => {
+      const method = payment.method === 'online-transfer' ? 'Online transfer' : payment.method === 'cod' ? 'COD' : 'Cash';
+      data += columns(`Advance (${method})`, fmtPKR(payment.amount));
+    });
+    data += columns('Amount Paid', fmtPKR(deliveryPaid));
+    data += columns('Due at Delivery', fmtPKR(deliveryBalance));
+  } else if (transaction.status === 'held') {
     data += columns('Amount Due', fmtPKR(totalAmount));
   } else if (transaction.status === 'out-for-delivery') {
     data += line(`Payment: Cash on Delivery`);

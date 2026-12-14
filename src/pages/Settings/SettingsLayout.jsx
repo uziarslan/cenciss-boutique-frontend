@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Navigate, useLocation } from 'react-router';
-import { Users, Shield, PackageOpen, Smartphone, Percent, ScanFace, Printer, ChefHat, ShoppingBag } from 'lucide-react';
+import { Users, Shield, PackageOpen, Smartphone, Percent, ScanFace, Printer, ShoppingBag } from 'lucide-react';
 import clsx from 'clsx';
 import usePermissions from '../../hooks/usePermissions';
 import useAuth from '../../hooks/useAuth';
@@ -11,7 +11,6 @@ const TABS = [
   { to: '/settings/outlets',         label: 'Outlets',         icon: PackageOpen, perm: 'settings.outlets' },
   { to: '/settings/integrations/shopify', label: 'Shopify', icon: ShoppingBag, perm: 'settings.integrations' },
   { to: '/settings/printers',        label: 'Printer Settings', icon: Printer, perm: 'settings.printers' },
-  { to: '/settings/kds',             label: 'KDS',              icon: ChefHat, ownerOnly: true, feature: 'kds' },
   { to: '/settings/tax',             label: 'Tax & FBR',       icon: Percent, roles: ['owner', 'financeManager'] },
   { to: '/settings/attendance-devices', label: 'Attendance Devices', icon: Smartphone, ownerOnly: true },
   { to: '/settings/face-terminals',  label: 'Face Terminals', icon: ScanFace, ownerOnly: true, feature: 'attendanceExternalDevice' },

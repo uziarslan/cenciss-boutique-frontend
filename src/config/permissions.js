@@ -36,14 +36,13 @@ export const PERMISSIONS = [
     { key: 'allowances.manage', feature: 'Manage Staff Allowances', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false },
 
     // Operations
+    { key: 'customers.view', feature: 'Customers', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false, rider: false },
+    { key: 'customers.edit', feature: 'Edit customer profiles', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false, rider: false },
     { key: 'menu.manage', feature: 'Menu Management', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false },
     { key: 'inventory.view', feature: 'Kitchen (stock)', owner: true, financeManager: false, purchaseManager: true, receivingStaff: true },
     { key: 'inventory.manage', feature: 'Kitchen (manage)', owner: true, financeManager: false, purchaseManager: true, receivingStaff: true },
     { key: 'store.view', feature: 'Store (view)', owner: true, financeManager: false, purchaseManager: true, receivingStaff: true },
     { key: 'store.manage', feature: 'Store (issue / manage)', owner: true, financeManager: false, purchaseManager: true, receivingStaff: true },
-    { key: 'kds.view', feature: 'KDS (view)', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
-    { key: 'kds.operate', feature: 'KDS (accept / prepare / dispatch)', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
-    { key: 'kds.cancel', feature: 'KDS (cancel orders)', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
     { key: 'riderTracking.live', feature: 'Rider Operations (live view)', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false, cashier: true, rider: false },
     { key: 'riderTracking.assign', feature: 'Rider Dispatch (assign orders)', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: true, rider: false },
     { key: 'riderTracking.history', feature: 'Rider Operations (route history)', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false, cashier: false, rider: false },
@@ -66,7 +65,7 @@ export const PERMISSIONS = [
     { key: 'pos.manage', feature: 'POS Sessions (review)', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false, cashier: false },
     { key: 'pos.transactions', feature: 'POS Transactions', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false, cashier: false },
     { key: 'pos.discount', feature: 'POS Discount', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false, cashier: false },
-    { key: 'pos.cancelOrder', feature: 'Cancel POS Orders', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
+    { key: 'pos.cancelOrder', feature: 'Cancel any POS order', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
     // Owners retain full access; every non-owner must be granted this high-risk
     // authority individually.
     { key: 'pos.cancelSentItem', feature: 'Cancel Kitchen-Sent Items', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false, rider: false },
@@ -91,8 +90,6 @@ export const PERMISSIONS = [
     { key: 'reports.salesByItem', feature: 'Sales by Item', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false },
     { key: 'reports.salesByCashier', feature: 'Sales by Cashier', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false },
     { key: 'reports.hourly', feature: 'Hourly Breakdown', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false },
-    { key: 'reports.orderLifecycle', feature: 'Order Lifecycle', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
-    { key: 'reports.kitchenCounterSales', feature: 'Kitchen vs Counter Sales', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
 
     // Settings
     { key: 'settings.users', feature: 'User Management', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false },
@@ -100,7 +97,6 @@ export const PERMISSIONS = [
     { key: 'settings.outlets', feature: 'Outlets (manage)', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false },
     { key: 'settings.integrations', feature: 'Integrations (manage)', owner: true, financeManager: true, purchaseManager: false, receivingStaff: false },
     { key: 'settings.printers', feature: 'Printer Settings', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
-    { key: 'settings.kds', feature: 'KDS Settings', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false, cashier: false },
 
     // Salaries
     { key: 'salaries.view', feature: 'View Salaries', owner: true, financeManager: false, purchaseManager: false, receivingStaff: false },

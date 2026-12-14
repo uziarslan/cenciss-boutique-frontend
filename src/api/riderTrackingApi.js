@@ -9,12 +9,6 @@ export const getRiderHistory = (params) =>
 export const getRiderOrderRoute = (orderId) =>
   api.get(`/api/rider-tracking/orders/${orderId}/route`);
 
-export const getRiderPerformance = (params) =>
-  api.get('/api/rider-tracking/performance', { params });
-
-export const saveRiderDeliveryReview = (orderId, data) =>
-  api.put(`/api/rider-tracking/orders/${orderId}/review`, data);
-
 export const overrideRiderReturn = (assignmentId, data) =>
   api.patch(`/api/rider-tracking/assignments/${assignmentId}/return`, data);
 

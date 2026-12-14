@@ -18,6 +18,7 @@ import {
 } from './ReportShared';
 import MembershipFeatureGuard from './MembershipFeatureGuard';
 import useQueryState from '../../hooks/useQueryState';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 
 const TYPE_OPTIONS = [
   { value: '', label: 'All types' },
@@ -56,6 +57,7 @@ const MembershipMovements = () => {
   useEffect(() => {
     if (outlets.length === 1 && !outlet) setOutlet(outlets[0]._id || '');
   }, [outlets, outlet, setOutlet]);
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet: outlet, from: dateFrom, to: dateTo, setFrom: setDateFrom, setTo: setDateTo, defaultFrom: today, defaultTo: today });
 
   const queryParams = useMemo(() => {
     const params = { from: dateFrom, to: dateTo, page, limit: 50 };

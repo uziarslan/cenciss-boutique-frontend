@@ -17,6 +17,8 @@ const ReceiptModal = ({
   const [printing, setPrinting] = useState(false);
   const isOffline = Boolean(transaction.offline);
   const isPendingDelivery = transaction.status === 'out-for-delivery';
+  const isHeldDelivery = transaction.status === 'held' && transaction.orderType === 'delivery';
+  const deliveryBalanceIsPaid = Number(transaction.balanceDue || 0) <= 0.009;
 
   // Freeze the generated time while this confirmation is open. The exact same
   // HTML is handed to the browser printer after the cashier confirms.
@@ -73,8 +75,8 @@ const ReceiptModal = ({
             <p className="mt-0.5 text-sm text-surface-400">This preview matches the customer receipt.</p>
           </div>
           <div className="flex items-center gap-2">
-            <span className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-white ${isOffline || isPendingDelivery ? 'bg-amber-500' : 'bg-emerald-600'}`}>
-              {isOffline ? 'Saved Offline' : isPendingDelivery ? 'Payment Due' : transaction.paymentMethod ?? 'Paid'}
+            <span className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-white ${isOffline || isPendingDelivery || isHeldDelivery ? 'bg-amber-500' : 'bg-emerald-600'}`}>
+              {isOffline ? 'Saved Offline' : transaction.exchangeReceipt ? 'Exchange' : isHeldDelivery ? deliveryBalanceIsPaid ? 'Delivery · Paid' : 'Delivery Balance Due' : isPendingDelivery ? 'Payment Due' : transaction.paymentMethod ?? 'Paid'}
             </span>
             {onClose && (
               <button

@@ -150,6 +150,15 @@ const NAV_SECTIONS = [
     group: 'Operations',
     items: [
       {
+        label: 'Customers',
+        allKeys: ['customers.view', 'customers.edit'],
+        levels: [
+          { id: 'none', label: 'None', set: { 'customers.view': false, 'customers.edit': false } },
+          { id: 'view', label: 'View', set: { 'customers.view': true, 'customers.edit': false } },
+          { id: 'edit', label: 'Edit', set: { 'customers.view': true, 'customers.edit': true } },
+        ],
+      },
+      {
         label: 'Menu Management',
         feature: 'menu',
         allKeys: ['menu.manage'],
@@ -166,17 +175,6 @@ const NAV_SECTIONS = [
           { id: 'none', label: 'None', set: { 'inventory.view': false, 'inventory.manage': false } },
           { id: 'view', label: 'View', set: { 'inventory.view': true,  'inventory.manage': false } },
           { id: 'edit', label: 'Edit', set: { 'inventory.view': true,  'inventory.manage': true  } },
-        ],
-      },
-      {
-        label: 'Kitchen Display System',
-        feature: 'kds',
-        allKeys: ['kds.view', 'kds.operate', 'kds.cancel'],
-        levels: [
-          { id: 'none', label: 'None', set: { 'kds.view': false, 'kds.operate': false, 'kds.cancel': false } },
-          { id: 'view', label: 'View', set: { 'kds.view': true, 'kds.operate': false, 'kds.cancel': false } },
-          { id: 'operate', label: 'Operate', set: { 'kds.view': true, 'kds.operate': true, 'kds.cancel': false } },
-          { id: 'cancel', label: 'Operate + Cancel', set: { 'kds.view': true, 'kds.operate': true, 'kds.cancel': true } },
         ],
       },
       {
@@ -315,7 +313,7 @@ const NAV_SECTIONS = [
         ],
       },
       {
-        label: 'Cancel Orders',
+        label: 'Cancel any order',
         allKeys: ['pos.cancelOrder'],
         levels: [
           { id: 'none',  label: 'None',  set: { 'pos.cancelOrder': false } },
@@ -470,24 +468,6 @@ const NAV_SECTIONS = [
         levels: [
           { id: 'none', label: 'None', set: { 'reports.hourly': false } },
           { id: 'view', label: 'View', set: { 'reports.hourly': true  } },
-        ],
-      },
-      {
-        label: 'Order Lifecycle',
-        feature: 'kds',
-        allKeys: ['reports.orderLifecycle'],
-        levels: [
-          { id: 'none', label: 'None', set: { 'reports.orderLifecycle': false } },
-          { id: 'view', label: 'View', set: { 'reports.orderLifecycle': true } },
-        ],
-      },
-      {
-        label: 'Kitchen vs Counter Sales',
-        feature: 'kds',
-        allKeys: ['reports.kitchenCounterSales'],
-        levels: [
-          { id: 'none', label: 'None', set: { 'reports.kitchenCounterSales': false } },
-          { id: 'view', label: 'View', set: { 'reports.kitchenCounterSales': true } },
         ],
       },
     ],

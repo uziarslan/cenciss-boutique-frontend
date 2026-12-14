@@ -10,6 +10,7 @@ import FilterBar from '../../components/UI/FilterBar';
 import Button from '../../components/UI/Button';
 import { fmt } from './ReportShared';
 import useQueryState from '../../hooks/useQueryState';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 import COGSItemCostDrawer from './COGSItemCostDrawer';
 
 // Group flat per-(item,size) COGS rows under their menu item. Groups are ordered
@@ -157,6 +158,7 @@ const COGSReport = () => {
   useEffect(() => {
     if (outlets.length === 1 && !outlet) setOutlet(outlets[0]._id || '');
   }, [outlets, outlet, setOutlet]);
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet: outlet, from: dateFrom, to: dateTo, setFrom: setDateFrom, setTo: setDateTo, defaultFrom: today, defaultTo: today });
 
   const handleExport = () => {
     if (view === 'item') {

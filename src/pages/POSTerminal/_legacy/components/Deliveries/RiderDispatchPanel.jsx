@@ -3,13 +3,10 @@ import { Battery, Bike, MapPin, Navigation, RefreshCw, Route, ShieldCheck, UserP
 import toast from 'react-hot-toast';
 import ConfirmModal from '../../../../../components/UI/ConfirmModal';
 import RiderLiveMap from '../../../../../components/Riders/RiderLiveMap';
-import RiderPerformanceReport from '../../../../../components/Riders/RiderPerformanceReport';
 import {
   assignDeliveryRider,
   getRiderDispatchLive,
-  getRiderPerformance,
   overrideRiderReturn,
-  saveRiderDeliveryReview,
 } from '../../api/saleApi';
 import { getQrSocket } from '../../utils/qrSocket';
 
@@ -194,16 +191,6 @@ const RiderDispatchPanel = ({ outletId, canAssign = false }) => {
           </div>
         </div>
 
-        {data?.outlet?.riderTracking?.performanceEnabled === true && (
-          <RiderPerformanceReport
-            outletId={outletId}
-            canEdit={canAssign}
-            socketFactory={getQrSocket}
-            loadPerformance={getRiderPerformance}
-            saveReview={saveRiderDeliveryReview}
-            overrideReturn={overrideRiderReturn}
-          />
-        )}
       </div>
     </section>
     <ConfirmModal

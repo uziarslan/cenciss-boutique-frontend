@@ -51,13 +51,17 @@ export const buildReceiptHtml = (
   { generatedAt = new Date() } = {},
 ) => {
   const items = transaction.items || [];
+  const exchangeReceipt = transaction.exchangeReceipt || null;
   const orderType = transaction.orderType || 'dine-in';
-  const orderTypeLabel = ORDER_TYPE_LABEL[orderType] || 'Dine-In';
+  const orderTypeLabel = exchangeReceipt ? 'Exchange' : ORDER_TYPE_LABEL[orderType] || 'Dine-In';
   const isDineIn = orderType === 'dine-in';
   const isDelivery = orderType === 'delivery';
   const tableNumber = transaction.tableNumber ? String(transaction.tableNumber).trim() : '';
   const customer = transaction.customer || null;
-  const deliveryAddress = transaction.deliveryAddress || null;
+  const deliveryAddress = transaction.deliveryAddress || (transaction.deliveryAddressText ? { street: transaction.deliveryAddressText } : null);
+  const deliveryPayments = Array.isArray(transaction.deliveryPayments) ? transaction.deliveryPayments : [];
+  const deliveryPaid = Number(transaction.amountPaid ?? deliveryPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0));
+  const deliveryBalance = Number(transaction.balanceDue ?? Math.max(0, Number(transaction.totalAmount || 0) - deliveryPaid));
 
   const subtotal = Number(transaction.subtotal || 0);
   const taxAmount = Number(transaction.taxAmount || 0);
@@ -94,6 +98,15 @@ export const buildReceiptHtml = (
   }).join('');
 
   const itemCount = items.reduce((s, i) => s + Number(i.qty ?? i.quantity ?? 0), 0);
+  const exchangeItemRows = (exchangeItems = []) => exchangeItems.map((item) => `
+    <tr>
+      <td colspan="2" style="padding-top:3px;font-size:12px;">${escape(item.name || '—')}</td>
+    </tr>
+    <tr>
+      <td style="padding-bottom:3px;font-size:11px;color:#000;">&nbsp;&nbsp;${Number(item.quantity || 0)} × ${formatPKR(item.unitPrice)}</td>
+      <td style="padding-bottom:3px;font-size:11px;text-align:right;white-space:nowrap;">${formatPKR(item.lineTotal)}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="2" style="font-size:11px;font-style:italic;padding:6px 0;">No items</td></tr>';
 
   const tableBlock = isDineIn && tableNumber ? `
     <div style="text-align:center;border:1px solid #000;padding:4px;margin:4px 0;font-size:12px;">
@@ -168,11 +181,46 @@ export const buildReceiptHtml = (
   // table bill must show only the outstanding amount. A dispatched delivery
   // remains explicitly cash-on-delivery until settlement.
   let paymentDetailsHtml;
-  if (transaction.status === 'held') {
+  if (exchangeReceipt) {
+    paymentDetailsHtml = row('Returned value', formatPKR(exchangeReceipt.returnedValue), { tight: true });
+    paymentDetailsHtml += row('Replacement total', formatPKR(exchangeReceipt.replacementValue), { bold: true, tight: true });
+    if (Number(exchangeReceipt.amountCollected || 0) > 0) {
+      const method = exchangeReceipt.paymentMethod === 'online-transfer' ? 'Online transfer' : exchangeReceipt.paymentMethod === 'card' ? 'Card' : 'Cash';
+      paymentDetailsHtml += row(`Balance collected (${method})`, formatPKR(exchangeReceipt.amountCollected), { tight: true });
+      if (exchangeReceipt.paymentMethod === 'cash' && Number(exchangeReceipt.cashTendered || 0) > Number(exchangeReceipt.amountCollected || 0)) {
+        paymentDetailsHtml += row('Cash received', formatPKR(exchangeReceipt.cashTendered), { tight: true });
+        paymentDetailsHtml += row('Change returned', formatPKR(Number(exchangeReceipt.cashTendered) - Number(exchangeReceipt.amountCollected)), { tight: true });
+      }
+    }
+    if (exchangeReceipt.storeCreditIssued) {
+      paymentDetailsHtml += row('Store credit issued', formatPKR(exchangeReceipt.storeCreditIssued.issuedAmount || exchangeReceipt.returnedValue - exchangeReceipt.replacementValue), { tight: true });
+      paymentDetailsHtml += row('Credit code', exchangeReceipt.storeCreditIssued.code || '—', { tight: true });
+      paymentDetailsHtml += row('Available credit', formatPKR(exchangeReceipt.storeCreditIssued.balance), { tight: true });
+    }
+    if (exchangeReceipt.reason) paymentDetailsHtml += row('Reason', exchangeReceipt.reason, { tight: true });
+    if (Number(exchangeReceipt.amountCollected || 0) <= 0 && !exchangeReceipt.storeCreditIssued) paymentDetailsHtml += row('Balance', 'Even exchange', { tight: true });
+  } else if (transaction.status === 'held' && isDelivery) {
+    paymentDetailsHtml = deliveryPayments.map((payment) => row(
+      `Advance (${payment.method === 'online-transfer' ? 'Online transfer' : payment.method === 'cod' ? 'COD' : 'Cash'})`,
+      formatPKR(payment.amount),
+    )).join('');
+    paymentDetailsHtml += row('Amount Paid', formatPKR(deliveryPaid));
+    paymentDetailsHtml += row('Due at Delivery', formatPKR(deliveryBalance), { bold: true });
+  } else if (transaction.status === 'held') {
     paymentDetailsHtml = row('Amount Due', formatPKR(totalAmount), { bold: true });
   } else if (transaction.status === 'out-for-delivery') {
     paymentDetailsHtml = row('Payment', 'Cash on Delivery', { bold: true })
       + row('Amount Due', formatPKR(totalAmount), { bold: true });
+  } else if (isDelivery) {
+    paymentDetailsHtml = Number(transaction.storeCreditRedeemed || 0) > 0
+      ? row('Store credit', formatPKR(transaction.storeCreditRedeemed))
+      : '';
+    paymentDetailsHtml += deliveryPayments.map((payment) => row(
+      `Payment (${payment.method === 'online-transfer' ? 'Online transfer' : payment.method === 'cod' ? 'COD' : payment.method === 'card' ? 'Card' : 'Cash'})`,
+      formatPKR(payment.amount),
+    )).join('');
+    paymentDetailsHtml += row('Amount Paid', formatPKR(deliveryPaid));
+    paymentDetailsHtml += row('Amount Due', formatPKR(deliveryBalance), { bold: true });
   } else {
     paymentDetailsHtml = row('Payment', PAYMENT_LABEL[paymentMethod] || paymentMethod, { bold: true });
     if (paymentMethod === 'cash') {
@@ -214,7 +262,7 @@ export const buildReceiptHtml = (
     <div class="print-receipt" style="box-sizing:border-box;width:100%;max-width:100%;">
       ${getPrinterConfig().restaurantLogo ? `<div style="text-align:center;margin:0 auto 6px;"><img src="${getPrinterConfig().restaurantLogo}" alt="Boutique logo" style="display:inline-block;max-width:100%;max-height:32mm;object-fit:contain;filter:grayscale(1);" /></div>` : ''}
       <div class="receipt-restaurant-name" style="text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:800;line-height:1.15;letter-spacing:0;">${escape(outletName || 'Receipt')}</div>
-      <div class="receipt-customer-bill-title" style="text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;line-height:1.2;letter-spacing:0.4px;margin-top:7px;margin-bottom:3px;">Customer Bill</div>
+      <div class="receipt-customer-bill-title" style="text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;line-height:1.2;letter-spacing:0.4px;margin-top:7px;margin-bottom:3px;">${exchangeReceipt ? 'Exchange Receipt' : 'Customer Bill'}</div>
       <div style="border-bottom:1px dashed #000;margin:6px 0;"></div>
 
       ${row('Date', fmtDateTime(transaction.createdAt, transaction.timezone), { tight: true })}
@@ -226,16 +274,28 @@ export const buildReceiptHtml = (
       ${transaction.assignedRider?.name ? row('Rider', transaction.assignedRider.name, { tight: true }) : ''}
       ${customerBlock}
       ${foodPandaBlock}
+      ${exchangeReceipt ? `
+        <div style="border-bottom:1px dashed #000;margin:6px 0;"></div>
+        ${row('Exchange #', exchangeReceipt.exchangeNumber || transaction.transactionNumber, { tight: true })}
+        ${row('Original receipt', exchangeReceipt.originalReceipt || '—', { tight: true })}
+        ${exchangeReceipt.replacementReceipt ? row('Replacement receipt', exchangeReceipt.replacementReceipt, { tight: true }) : ''}
+      ` : ''}
 
       ${tableBlock}
       ${deliveryBlock}
 
       <div style="border-bottom:1px dashed #000;margin:6px 0;"></div>
 
+      ${exchangeReceipt ? `
+        <div style="font-size:10px;font-weight:bold;letter-spacing:1px;margin-bottom:3px;">RETURNED ITEMS</div>
+        <table style="width:100%;border-collapse:collapse;"><tbody>${exchangeItemRows(exchangeReceipt.returnedItems)}</tbody></table>
+        <div style="border-top:1px dashed #000;margin:5px 0;"></div>
+      ` : ''}
+
       <table style="width:100%;border-collapse:collapse;">
         <thead>
           <tr style="border-bottom:1px solid #000;">
-            <th style="text-align:left;font-size:10px;padding-bottom:3px;letter-spacing:1px;">ITEM / QTY × PRICE</th>
+            <th style="text-align:left;font-size:10px;padding-bottom:3px;letter-spacing:1px;">${exchangeReceipt ? 'REPLACEMENT ITEMS' : 'ITEM / QTY × PRICE'}</th>
             <th style="text-align:right;font-size:10px;padding-bottom:3px;letter-spacing:1px;">AMOUNT</th>
           </tr>
         </thead>
@@ -246,12 +306,12 @@ export const buildReceiptHtml = (
 
       <div style="border-bottom:1px dashed #000;margin:6px 0;"></div>
 
-      ${row('Items', String(itemCount), { tight: true })}
-      ${row('Subtotal', formatPKR(subtotal), { tight: true })}
-      ${taxAmount > 0 ? row(taxLabel, formatPKR(taxAmount), { tight: true }) : ''}
-      ${serviceChargeAmount > 0 ? row(serviceChargeLabel, formatPKR(serviceChargeAmount), { tight: true }) : ''}
+      ${row(exchangeReceipt ? 'Replacement items' : 'Items', String(itemCount), { tight: true })}
+      ${row(exchangeReceipt ? 'Replacement subtotal' : 'Subtotal', formatPKR(subtotal), { tight: true })}
+      ${!exchangeReceipt && taxAmount > 0 ? row(taxLabel, formatPKR(taxAmount), { tight: true }) : ''}
+      ${!exchangeReceipt && serviceChargeAmount > 0 ? row(serviceChargeLabel, formatPKR(serviceChargeAmount), { tight: true }) : ''}
       ${Number(transaction.deliveryChargeAmount) > 0 ? row('Delivery Charge', formatPKR(transaction.deliveryChargeAmount), { tight: true }) : ''}
-      ${orderType !== 'foodpanda' && paymentMethod !== 'foodpanda' && discountAmount > 0
+      ${!exchangeReceipt && orderType !== 'foodpanda' && paymentMethod !== 'foodpanda' && discountAmount > 0
         ? row(discountLabel, `- ${formatPKR(discountAmount)}`, { tight: true })
         : ''}
       ${orderType !== 'foodpanda' && paymentMethod !== 'foodpanda' && transaction.pointsRedeemed > 0

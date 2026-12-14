@@ -12,6 +12,7 @@ import {
   ExportButton, ReportCard, ReportSectionHeader, ReportThead,
 } from './ReportShared';
 import useQueryState from '../../hooks/useQueryState';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 
 // Score chip — emerald <5%, amber 5-15%, rose >15%
 const ScoreChip = ({ shortRate }) => {
@@ -43,6 +44,7 @@ const VendorPerformance = () => {
   useEffect(() => {
     if (outlets.length === 1 && !outlet) setOutlet(outlets[0]._id || '');
   }, [outlets, outlet, setOutlet]);
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet: outlet, setFrom: setDateFrom, setTo: setDateTo, defaultFrom: today, defaultTo: today });
 
   const queryParams = useMemo(() => ({
     from: dateFrom || undefined,

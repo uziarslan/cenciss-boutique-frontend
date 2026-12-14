@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { format, startOfMonth } from 'date-fns';
 import { Ban, Wallet, X, CornerDownRight, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
@@ -135,6 +135,7 @@ const CancelledOrders = () => {
   const [to, setTo] = useQueryState('to', calendarToday);
   const { data: outlets = [] } = useGetOutletsQuery();
   const [selectedOutlet, setSelectedOutlet] = useQueryState('outlet', '');
+  const lastBusinessRange = useRef(null);
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useQueryState('search', '');
   const [minAmount, setMinAmount] = useQueryState('minAmount', '');
@@ -146,8 +147,10 @@ const CancelledOrders = () => {
     if (outlets.length === 1 && !selectedOutlet) setSelectedOutlet(outlets[0]._id || '');
     const businessToday = resolveBusinessDate(outlets, selectedOutlet);
     const businessMonthStart = `${businessToday.slice(0, 7)}-01`;
-    setFrom((current) => current === calendarMonthStart ? businessMonthStart : current);
-    setTo((current) => current === calendarToday ? businessToday : current);
+    const previous = lastBusinessRange.current;
+    setFrom((current) => current === calendarMonthStart || current === previous?.from ? businessMonthStart : current);
+    setTo((current) => current === calendarToday || current === previous?.to ? businessToday : current);
+    lastBusinessRange.current = { from: businessMonthStart, to: businessToday };
   }, [
     outlets,
     selectedOutlet,

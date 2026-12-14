@@ -53,7 +53,11 @@ const Attendance = () => {
   const [liveRefresh, setLiveRefresh] = useState(true);
   const [reportEmployees, setReportEmployees] = useState([]);
   const socketRef = useRef(null);
-  const businessDefaultApplied = useRef(false);
+  const lastBusinessDefault = useRef('');
+  const selectedDateRef = useRef(selectedDate);
+  const searchRef = useRef(location.search);
+  selectedDateRef.current = selectedDate;
+  searchRef.current = location.search;
 
   const periodMode = ['month', 'range'].includes(period) ? period : 'day';
   const rangeStart = periodMode === 'month' ? `${selectedDate.slice(0, 7)}-01` : selectedDate;
@@ -74,12 +78,12 @@ const Attendance = () => {
       : formatDateOnly(rangeStart, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
   useEffect(() => {
-    if (businessDefaultApplied.current || !outlets.length) return;
-    businessDefaultApplied.current = true;
-    if (!new URLSearchParams(location.search).has('date')) {
-      setSelectedDate(resolveBusinessDate(outlets, selectedOutlet));
-    }
-  }, [outlets, selectedOutlet, setSelectedDate, location.search]);
+    if (!outlets.length) return;
+    const businessToday = resolveBusinessDate(outlets, selectedOutlet);
+    const hasExplicitDate = new URLSearchParams(searchRef.current).has('date');
+    if (!hasExplicitDate || selectedDateRef.current === lastBusinessDefault.current) setSelectedDate(businessToday);
+    lastBusinessDefault.current = businessToday;
+  }, [outlets, selectedOutlet, setSelectedDate]);
 
   useEffect(() => {
     if (!canView) return;

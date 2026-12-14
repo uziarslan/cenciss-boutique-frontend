@@ -5,12 +5,6 @@ const unwrap = (response) => response.data?.data ?? response.data;
 export const getHeldOrders = (outletCode) =>
     api.get(`/api/pos/held-orders/${outletCode}`).then(unwrap);
 
-export const getKdsReadyCounts = (outletId) =>
-    api.get('/api/kds/ready-counts', { params: { outletId } }).then(unwrap);
-
-export const acknowledgeKdsReady = (kdsOrderId) =>
-    api.patch(`/api/kds/orders/${encodeURIComponent(kdsOrderId)}/acknowledge`).then(unwrap);
-
 // Resumes a held transaction. The record stays in the DB (still 'held') so
 // the cashier can find it again if they clear the cart by mistake. The
 // matching SaleTransaction is removed when the resumed sale is paid.

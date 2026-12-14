@@ -183,7 +183,7 @@ const Outlets = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-[900px] text-sm">
+            <table className="w-full min-w-[900px] text-sm">
               <thead className="bg-slate-50/80 border-b border-slate-100">
                 <tr>
                   {['Code', 'Name', 'Address', 'Phone', 'Timezone', 'Business Day', 'Status', ''].map((h) => (
@@ -256,6 +256,7 @@ const OutletForm = ({ initialData: _initialData, onCancel, onSave, isSaving }) =
   const [timezone, setTimezone] = useState(initialData.timezone ?? 'Asia/Karachi');
   const [businessDayStart, setBusinessDayStart] = useState(initialData.businessDayStart ?? '00:00');
   const [businessDayEnd, setBusinessDayEnd] = useState(initialData.businessDayEnd ?? initialData.businessDayStart ?? '00:00');
+  const [retailExchangeWindowDays, setRetailExchangeWindowDays] = useState(initialData.retailExchangeWindowDays ?? 30);
   const [isActive, setIsActive] = useState(initialData.isActive ?? true);
 
   const handleSubmit = async () => {
@@ -269,6 +270,7 @@ const OutletForm = ({ initialData: _initialData, onCancel, onSave, isSaving }) =
       timezone,
       businessDayStart,
       businessDayEnd,
+      retailExchangeWindowDays: Number(retailExchangeWindowDays),
       isActive,
     });
   };
@@ -400,6 +402,14 @@ const OutletForm = ({ initialData: _initialData, onCancel, onSave, isSaving }) =
             <div className="sm:col-span-2 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-800">
               The outlet day runs from <strong>{businessDayStart}</strong> to <strong>{businessDayEnd}</strong>. If the end time is earlier than the start time, the window ends the following calendar day and after-midnight orders remain on the starting business date.
             </div>
+          </div>
+        </ModalSection>
+
+        <ModalSection icon={Clock3} title="Dress Exchange Policy" subtitle="Set how long customers have to exchange a boutique purchase" accent="amber">
+          <div className="max-w-xs">
+            <label className={labelCls}>Exchange period · days</label>
+            <input type="number" min="0" max="3650" step="1" value={retailExchangeWindowDays} onChange={(e) => setRetailExchangeWindowDays(e.target.value)} className={inputCls} required />
+            <p className="mt-2 text-xs leading-5 text-gray-500">Set to 0 to turn exchanges off for this outlet. Damaged or altered items are refused by the cashier.</p>
           </div>
         </ModalSection>
       </form>

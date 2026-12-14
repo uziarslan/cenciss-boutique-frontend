@@ -9,7 +9,7 @@ import SearchableSelect from '../../components/UI/SearchableSelect';
 import FilterBar from '../../components/UI/FilterBar';
 import { useGetOutletsQuery, useGetHourlyBreakdownQuery, reportQueryOpts } from '../../store/baseApi';
 import { exportToCSV } from '../../utils/exportCSV';
-import { resolveBusinessDate } from '../../utils/businessDate';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 import {
   fmt, StatCard, PctBar, ReportCard, ReportSectionHeader, ReportThead,
   ExportButton, ReportEmpty, ReportSkeleton,
@@ -26,7 +26,7 @@ const dayPart = (h) => {
 };
 
 const HourlyBreakdown = () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('en-CA');
   const [date, setDate] = useQueryState('date', today);
   const { data: outlets = [] } = useGetOutletsQuery();
   const [selectedOutlet, setSelectedOutlet] = useQueryState('outlet', '');
@@ -34,9 +34,8 @@ const HourlyBreakdown = () => {
   useEffect(() => {
     if (!outlets.length) return;
     if (outlets.length === 1 && !selectedOutlet) setSelectedOutlet(outlets[0]._id || '');
-    const businessToday = resolveBusinessDate(outlets, selectedOutlet);
-    setDate((current) => current === today ? businessToday : current);
-  }, [outlets, selectedOutlet, today, setDate, setSelectedOutlet]);
+  }, [outlets, selectedOutlet, setSelectedOutlet]);
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet, date, setDate, defaultDate: today });
 
   const queryParams = useMemo(() => {
     const p = { date };

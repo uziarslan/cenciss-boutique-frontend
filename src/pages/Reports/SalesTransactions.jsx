@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { format } from 'date-fns';
 import {
-  Banknote, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, CreditCard,
+  Banknote, ChevronDown, ChevronLeft, ChevronRight, CreditCard,
   Landmark, Layers, Printer, ReceiptText, Search, ShoppingBag, SlidersHorizontal, Wallet, X,
 } from 'lucide-react';
 import clsx from 'clsx';
+import toast from 'react-hot-toast';
 import DateRangePicker from '../../components/UI/DateRangePicker';
 import SearchableSelect from '../../components/UI/SearchableSelect';
 import FilterBar from '../../components/UI/FilterBar';
@@ -26,6 +27,10 @@ import { getCancellationReason } from '../../utils/orderCancellation';
 import ReceiptPrintProvider, {
   useReceiptPrint,
 } from '../POSTerminal/_legacy/components/Print/ReceiptPrintProvider';
+import usePermissions from '../../hooks/usePermissions';
+import api from '../POSTerminal/_legacy/api/axios';
+import { CancelHeldDialog } from '../POSTerminal/_legacy/components/HeldOrders/HeldOrdersPanel';
+import { getOrderWastePreview } from '../POSTerminal/_legacy/api/sessionApi';
 
 const PAGE_SIZE = 25;
 const STATUS_OPTIONS = [
@@ -74,6 +79,11 @@ const STATUS_STYLES = {
 };
 
 const humanize = (value) => String(value || '—').replaceAll('-', ' ');
+const orderTypeLabel = (value, notes = '') => (
+  value === 'retail' || value === 'walk-in' || /^exchange\b/i.test(String(notes || ''))
+    ? 'Walk-in'
+    : humanize(value)
+);
 const fmtRate = (value) => String(+Number(value || 0).toFixed(2));
 
 const PaymentIcon = ({ method, size = 13 }) => {
@@ -91,13 +101,26 @@ const DetailRow = ({ label, value }) => value ? (
   </div>
 ) : null;
 
-const SalesTransactionDrawerContent = ({ order, onClose }) => {
+const SalesTransactionDrawerContent = ({ order, onClose, onCancelled }) => {
   const requestReceiptPrint = useReceiptPrint();
+  const { has } = usePermissions();
   const [lastOrder, setLastOrder] = useState(null);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
   useEffect(() => { if (order) setLastOrder(order); }, [order]);
-  const tx = order || lastOrder;
+  const baseOrder = order || lastOrder;
+  const { data: detailedOrder } = useGetSalesTransactionByIdQuery(baseOrder?._id, { skip: !baseOrder?._id });
+  const tx = detailedOrder || baseOrder;
+  const [orderExpanded, setOrderExpanded] = useState(true);
+  useEffect(() => { setOrderExpanded(true); }, [baseOrder?._id]);
   const open = !!order;
   const cancellationReason = getCancellationReason(tx);
+  const isRetailOrder = tx?.orderType === 'retail' || tx?.orderType === 'walk-in'
+    || tx?.items?.some((item) => Boolean(item.retailVariant));
+  const canCancel = has('pos.cancelOrder')
+    && ['completed', 'out-for-delivery'].includes(tx?.status)
+    && !tx?.isVoidedAsWaste && !tx?.partiallyWasted;
   const address = tx?.deliveryAddress
     ? [tx.deliveryAddress.label, tx.deliveryAddress.street, tx.deliveryAddress.area, tx.deliveryAddress.city].filter(Boolean).join(', ')
     : '';
@@ -116,6 +139,25 @@ const SalesTransactionDrawerContent = ({ order, onClose }) => {
       outletName: tx.outletName,
       cashierName: tx.cashierName || 'Unassigned',
     });
+  };
+
+  const cancelRetailOrder = async () => {
+    const reason = cancelReason.trim();
+    if (reason.length < 3) {
+      toast.error('Enter a cancellation reason (at least 3 characters).');
+      return;
+    }
+    setCancelBusy(true);
+    try {
+      await api.post(`/api/pos/sale/${tx._id}/void`, { voidReason: reason, prepared: false });
+      toast.success('Order cancelled. Sale, stock, store credit and accounts were reversed.');
+      setCancelDialogOpen(false);
+      await onCancelled?.();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Could not cancel this order.');
+    } finally {
+      setCancelBusy(false);
+    }
   };
 
   return (
@@ -150,53 +192,54 @@ const SalesTransactionDrawerContent = ({ order, onClose }) => {
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-              <div className="flex flex-wrap gap-2">
-                <span className={clsx('rounded-full px-2.5 py-1 text-[11px] font-bold capitalize', STATUS_STYLES[tx.status] || 'bg-slate-100 text-slate-600')}>
-                  {humanize(tx.status)}
-                </span>
-                <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold capitalize text-indigo-700">{humanize(tx.orderType)}</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold capitalize text-slate-700">
-                  <PaymentIcon method={tx.paymentMethod} size={11} /> {humanize(tx.paymentMethod)}
-                </span>
-              </div>
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <button type="button" aria-expanded={orderExpanded} onClick={() => setOrderExpanded((value) => !value)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50">
+                  <ChevronDown size={16} className={clsx('shrink-0 text-slate-400 transition-transform', orderExpanded && 'rotate-180')} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-slate-800">{tx.transactionNumber || 'Order'}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">{tx.createdAt ? format(new Date(tx.createdAt), 'MMM d, yyyy, h:mm a') : '—'}{tx.cashierName ? ` · ${tx.cashierName}` : ''}</p>
+                    <p className="mt-1 truncate text-[11px] text-slate-400">{(tx.items || []).map((item) => `${item.name}${Number(item.qty || 0) > 1 ? ` ×${item.qty}` : ''}`).join(' · ')}</p>
+                  </div>
+                  <div className="shrink-0 text-right"><p className="text-sm font-bold tabular-nums text-slate-900">PKR {fmt(tx.totalAmount)}</p><span className={clsx('text-[10px] font-bold uppercase tracking-wide', tx.status === 'completed' ? 'text-emerald-600' : 'text-slate-500')}>{humanize(tx.status)}</span></div>
+                </button>
+
+                {orderExpanded && <div className="border-t border-slate-100 bg-slate-50/60 px-4 pb-3 pt-2.5">
+                  <div className="mb-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                    <span className="font-medium text-slate-600">{orderTypeLabel(tx.orderType, tx.notes)}</span>
+                    {tx.businessDate && <span>Business day {tx.businessDate}</span>}
+                    {address && <span className="max-w-full truncate">Delivery: {address}</span>}
+                  </div>
+                  <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    {(tx.items || []).map((item, index) => {
+                      const imageUrl = item.retailVariant?.product?.imageUrl || item.imageUrl || item.image || '';
+                      const sku = item.skuSnapshot || item.retailVariant?.sku || '';
+                      const optionText = (item.optionsSnapshot || []).map((option) => option.value).filter(Boolean).join(' · ')
+                        || item.variation?.name || item.variant || '';
+                      return <div key={`${item.name}-${index}`} className="flex items-center gap-3 px-3 py-2.5">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-slate-300">{imageUrl ? <img src={imageUrl} alt={item.name || 'Product'} className="h-full w-full object-cover" loading="lazy" /> : <ShoppingBag size={18} />}</div>
+                        <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-slate-800">{item.name}{optionText && !item.name?.includes(optionText) ? ` · ${optionText}` : ''}</p><p className="mt-0.5 truncate text-[10px] text-slate-500">{optionText ? `Variant: ${optionText}` : ''}{optionText && sku ? ' · ' : ''}{sku ? `SKU ${sku}` : ''}</p></div>
+                        <div className="shrink-0 text-right"><p className="text-[10px] text-slate-500">Qty {item.qty}</p><p className="text-[10px] tabular-nums text-slate-500">PKR {fmt(item.unitPrice)}</p></div>
+                        <p className="w-[88px] shrink-0 text-right text-xs font-semibold tabular-nums text-slate-800">PKR {fmt(item.lineTotal ?? item.qty * item.unitPrice)}</p>
+                      </div>;
+                    })}
+                  </div>
+                  <div className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
+                    <div className="flex justify-between text-slate-500"><span>Subtotal</span><span className="tabular-nums">PKR {fmt(tx.subtotal)}</span></div>
+                    {tx.discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>Discount{tx.discountPercent ? ` (${fmtRate(tx.discountPercent)}%)` : ''}</span><span className="tabular-nums">− PKR {fmt(tx.discountAmount)}</span></div>}
+                    {tx.taxAmount > 0 && <div className="flex justify-between text-slate-500"><span>Tax{tx.effectiveTaxRate ? ` (${fmtRate(tx.effectiveTaxRate)}%)` : ''}</span><span className="tabular-nums">PKR {fmt(tx.taxAmount)}</span></div>}
+                    <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-800"><span>Total</span><span className="tabular-nums">PKR {fmt(tx.totalAmount)}</span></div>
+                  </div>
+                </div>}
+              </section>
 
               <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-slate-200 p-3">
                 <DetailRow label="Outlet" value={tx.outletName} />
-                <DetailRow label="Cashier" value={tx.cashierName || 'Unassigned'} />
                 <DetailRow label="Customer" value={[tx.customerName, tx.customerPhone].filter(Boolean).join(' · ')} />
+                <DetailRow label="Payment" value={humanize(tx.paymentMethod)} />
                 <DetailRow label="Transfer reference" value={tx.onlineTransferReference} />
                 <DetailRow label="Card" value={tx.cardLast4 ? `•••• ${tx.cardLast4}` : ''} />
                 <DetailRow label="Allowance for" value={tx.allowanceSubjectName} />
                 <DetailRow label="Charge to salary" value={tx.chargeToSalaryEmployeeName} />
-              </div>
-
-              {address && <div className="rounded-xl border border-blue-100 bg-blue-50 p-3"><DetailRow label="Delivery address" value={address} /></div>}
-
-              <div className="overflow-hidden rounded-xl border border-slate-200">
-                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Items</span>
-                  <span className="text-[10px] text-slate-400">{tx.itemCount ?? (tx.items || []).reduce((sum, item) => sum + Number(item.qty || 0), 0)} qty</span>
-                </div>
-                <div className="divide-y divide-slate-100">
-                  {(tx.items || []).map((item, index) => (
-                    <div key={`${item.name}-${index}`} className="flex items-start gap-2 px-3 py-2.5 text-xs">
-                      <CornerDownRight size={11} className="mt-0.5 shrink-0 text-slate-300" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-slate-700">{item.name}{item.variation?.name ? ` (${item.variation.name})` : ''}</p>
-                        {item.discountAmount > 0 && <p className="text-[10px] text-rose-500">Discount {fmt(item.discountAmount)}</p>}
-                      </div>
-                      <span className="whitespace-nowrap tabular-nums text-slate-400">{item.qty} × {fmt(item.unitPrice)}</span>
-                      <span className="w-20 text-right font-medium tabular-nums text-slate-700">{fmt(item.lineTotal ?? item.qty * item.unitPrice)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1 rounded-xl border border-slate-200 p-3 text-sm">
-                <div className="flex justify-between text-slate-500"><span>Subtotal</span><span className="tabular-nums">Rs. {fmt(tx.subtotal)}</span></div>
-                {tx.discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>Discount{tx.discountPercent ? ` (${fmtRate(tx.discountPercent)}%)` : ''}</span><span className="tabular-nums">- Rs. {fmt(tx.discountAmount)}</span></div>}
-                {tx.taxAmount > 0 && <div className="flex justify-between text-slate-500"><span>Tax{tx.effectiveTaxRate ? ` (${fmtRate(tx.effectiveTaxRate)}%)` : ''}</span><span className="tabular-nums">Rs. {fmt(tx.taxAmount)}</span></div>}
-                <div className="mt-1 flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900"><span>Total</span><span className="tabular-nums">Rs. {fmt(tx.totalAmount)}</span></div>
               </div>
 
               {(cancellationReason || tx.refundReason || tx.notes) && (
@@ -209,18 +252,32 @@ const SalesTransactionDrawerContent = ({ order, onClose }) => {
             </div>
 
             <div className="shrink-0 border-t border-slate-100 bg-white px-5 py-4">
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-              >
-                <Printer size={16} />
-                Reprint Receipt
-              </button>
+              <div className="flex gap-2">
+                {canCancel && <button type="button" onClick={() => { setCancelReason(''); setCancelDialogOpen(true); }} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50"><X size={16} /> Cancel order</button>}
+                <button type="button" onClick={handlePrint} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"><Printer size={16} /> Reprint Receipt</button>
+              </div>
             </div>
           </>
         )}
       </aside>
+      {cancelDialogOpen && tx && (isRetailOrder ? (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelBusy) setCancelDialogOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="cancel-order-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3"><div><h3 id="cancel-order-title" className="text-lg font-bold text-slate-900">Cancel this order?</h3><p className="mt-1 text-sm text-slate-500">This reverses its sale, accounts, store credit, and inventory. Shopify stock will sync automatically.</p></div><button type="button" aria-label="Close" disabled={cancelBusy} onClick={() => setCancelDialogOpen(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18} /></button></div>
+            <label className="mt-4 block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Reason for cancellation</span><textarea autoFocus rows={3} maxLength={300} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Enter the reason…" className="w-full resize-none rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100" /></label>
+            <div className="mt-5 flex justify-end gap-2"><button type="button" disabled={cancelBusy} onClick={() => setCancelDialogOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Keep order</button><button type="button" disabled={cancelBusy || cancelReason.trim().length < 3} onClick={cancelRetailOrder} className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50">{cancelBusy ? 'Cancelling…' : 'Confirm cancellation'}</button></div>
+          </section>
+        </div>
+      ) : <div className="fixed inset-0 z-[100]"><CancelHeldDialog order={tx} getWastePreview={getOrderWastePreview} onKeep={() => setCancelDialogOpen(false)} onChoose={async (prepared, reason, wasteOptions) => {
+        try {
+          await api.post(`/api/pos/sale/${tx._id}/void`, { voidReason: reason, prepared, ...wasteOptions });
+          toast.success(prepared ? 'Order cancelled and prepared items recorded as waste.' : 'Order cancelled and reversed.');
+          setCancelDialogOpen(false);
+          await onCancelled?.();
+        } catch (error) {
+          toast.error(error?.response?.data?.message || 'Could not cancel this order.');
+        }
+      }} /></div>)}
     </Portal>
   );
 };
@@ -327,7 +384,7 @@ const SalesTransactions = () => {
     discountState, wasteState, minAmount, maxAmount, sort, debouncedSearch,
   ]);
 
-  const { data: payload, isLoading, isFetching } = useGetAllSalesTransactionsQuery(query, {
+  const { data: payload, isLoading, isFetching, refetch } = useGetAllSalesTransactionsQuery(query, {
     skip: !from || !to,
     ...reportQueryOpts,
   });
@@ -340,7 +397,7 @@ const SalesTransactions = () => {
     'Business Date': tx.businessDate || '',
     Time: tx.createdAt ? format(new Date(tx.createdAt), 'yyyy-MM-dd HH:mm') : '',
     Outlet: tx.outletName || '', Cashier: tx.cashierName || '', Customer: tx.customerName || '',
-    Status: humanize(tx.status), 'Order Type': humanize(tx.orderType), Payment: humanize(tx.paymentMethod),
+    Status: humanize(tx.status), 'Order Type': orderTypeLabel(tx.orderType, tx.notes), Payment: humanize(tx.paymentMethod),
     Items: (tx.items || []).map((item) => `${item.qty}x ${item.name}`).join('; '),
     Subtotal: tx.subtotal || 0, Discount: tx.discountAmount || 0, Tax: tx.taxAmount || 0,
     Total: tx.totalAmount || 0,
@@ -450,7 +507,7 @@ const SalesTransactions = () => {
         </ReportCard>
       )}
 
-      <SalesTransactionDrawer order={selected} onClose={closeDrawer} />
+      <SalesTransactionDrawer order={selected} onClose={closeDrawer} onCancelled={async () => { await refetch(); closeDrawer(); }} />
     </div>
   );
 };

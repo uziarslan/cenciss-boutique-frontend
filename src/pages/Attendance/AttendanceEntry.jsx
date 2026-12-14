@@ -20,6 +20,9 @@ import { useGetOutletsQuery } from '../../store/baseApi';
 import SearchableSelect from '../../components/UI/SearchableSelect';
 import HeroBanner from '../../components/UI/HeroBanner';
 import Button from '../../components/UI/Button';
+
+const INITIAL_ATTENDANCE_MONTH = format(new Date(), 'yyyy-MM');
+const INITIAL_ATTENDANCE_DATE = format(new Date(), 'yyyy-MM-dd');
 import {
   bulkUpsertManualAttendance,
   getManualAttendanceSheet,
@@ -85,8 +88,9 @@ const AttendanceEntry = () => {
   const { data: outlets = [] } = useGetOutletsQuery();
   const [mode, setMode] = useQueryState('mode', 'bulk');
   const [outletId, setOutletId] = useQueryState('outlet', '');
-  const [month, setMonth] = useQueryState('month', format(new Date(), 'yyyy-MM'));
-  const [individualDate, setIndividualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [month, setMonth] = useQueryState('month', INITIAL_ATTENDANCE_MONTH);
+  const [individualDate, setIndividualDate] = useState(INITIAL_ATTENDANCE_DATE);
+  const lastBusinessDefaults = useRef({ month: INITIAL_ATTENDANCE_MONTH, date: INITIAL_ATTENDANCE_DATE });
   const [sheetData, setSheetData] = useState({ outlet: null, employees: [], records: [] });
   const [cells, setCells] = useState({});
   const initialCellsRef = useRef({});
@@ -104,10 +108,16 @@ const AttendanceEntry = () => {
   const [useShiftTimes, setUseShiftTimes] = useState(true);
 
   useEffect(() => {
-    if (outletId || !outlets.length) return;
-    setOutletId(outlets[0]._id);
-    setIndividualDate(resolveBusinessDate(outlets, outlets[0]._id));
-  }, [outletId, outlets, setOutletId]);
+    if (!outlets.length) return;
+    const effectiveOutlet = outletId || outlets[0]._id;
+    const businessDate = resolveBusinessDate(outlets, effectiveOutlet);
+    const businessMonth = businessDate.slice(0, 7);
+    const previousDefaults = lastBusinessDefaults.current;
+    if (!outletId) setOutletId(effectiveOutlet);
+    setMonth((current) => current === INITIAL_ATTENDANCE_MONTH || current === previousDefaults.month ? businessMonth : current);
+    setIndividualDate((current) => current === INITIAL_ATTENDANCE_DATE || current === previousDefaults.date ? businessDate : current);
+    lastBusinessDefaults.current = { month: businessMonth, date: businessDate };
+  }, [outletId, outlets, setMonth, setOutletId]);
 
   const loadMonth = mode === 'individual' ? individualDate.slice(0, 7) : month;
 

@@ -10,8 +10,14 @@ import FilterBar from '../../components/UI/FilterBar';
 import PremiumModal from '../../components/UI/PremiumModal';
 import { formatInTimeZone, formatTimeInTimeZone } from '../../utils/datetime';
 import useQueryState from '../../hooks/useQueryState';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const INITIAL_CALENDAR_DATE = new Date().toLocaleDateString('en-CA');
+const INITIAL_FROM_DATE = (() => {
+  const date = new Date(`${INITIAL_CALENDAR_DATE}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 7);
+  return date.toISOString().slice(0, 10);
+})();
 const LIVE_REFRESH_MS = 15000;
 const cashierName = (session) => session.cashier?.name || session.cashierName || 'Deleted cashier';
 const expectedDrawerCash = (session) => (session.openingFloat ?? 0)
@@ -436,17 +442,18 @@ export const SessionModal = ({ sessionId, onClose }) => {
 // ── Main Sessions page ─────────────────────────────────────────────────────────
 
 const Sessions = () => {
-  const [from, setFrom] = useQueryState('from', () => {
-    const d = new Date();
-    d.setDate(d.getDate() - 7);
-    return d.toISOString().slice(0, 10);
-  });
-  const [to, setTo] = useQueryState('to', today);
+  const [from, setFrom] = useQueryState('from', INITIAL_FROM_DATE);
+  const [to, setTo] = useQueryState('to', INITIAL_CALENDAR_DATE);
   const { data: outlets = [] } = useGetOutletsQuery();
   const [selectedOutlet, setSelectedOutlet] = useQueryState('outlet', '');
   const [statusFilter, setStatusFilter] = useQueryState('status', '');
   const [page, setPage] = useQueryState('page', 1);
   const [drawerSessionId, setDrawerSessionId] = useState(null);
+
+  useEffect(() => {
+    if (outlets.length === 1 && !selectedOutlet) setSelectedOutlet(outlets[0]._id || '');
+  }, [outlets, selectedOutlet, setSelectedOutlet]);
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet, from, to, setFrom, setTo, defaultFrom: INITIAL_FROM_DATE, defaultTo: INITIAL_CALENDAR_DATE, daysBefore: 7 });
 
   const queryParams = useMemo(() => {
     const params = { dateFrom: from, dateTo: to, page, limit: 25 };

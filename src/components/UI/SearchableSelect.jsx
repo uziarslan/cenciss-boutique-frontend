@@ -21,6 +21,12 @@ const SearchableSelect = ({
   onChange,
   placeholder = 'Select…',
   searchPlaceholder = 'Search…',
+  onSearchChange,
+  loading = false,
+  emptyMessage = 'No matches.',
+  renderEmpty,
+  clearSearchOnOpen = true,
+  clearSearchOnClose = true,
   error,
   disabled = false,
   className = '',
@@ -50,6 +56,11 @@ const SearchableSelect = ({
   const panelRef = useRef(null);
   const inputRef = useRef(null);
   const activeItemRef = useRef(null);
+
+  const updateSearch = (next) => {
+    setSearch(next);
+    onSearchChange?.(next);
+  };
 
   const selected = useMemo(
     () => options.find((o) => String(o.value) === String(value ?? '')),
@@ -103,7 +114,7 @@ const SearchableSelect = ({
         panelRef.current && !panelRef.current.contains(e.target)
       ) {
         setOpen(false);
-        setSearch('');
+        if (clearSearchOnClose) updateSearch('');
       }
     };
     // Capture-phase + preventDefault so that when this select lives inside a modal
@@ -111,7 +122,7 @@ const SearchableSelect = ({
     // only THIS dropdown, not the whole modal. Capture runs before the dialog's
     // bubble listener, which then sees defaultPrevented and skips closing.
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); setSearch(''); }
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); updateSearch(''); }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey, true);
@@ -119,7 +130,7 @@ const SearchableSelect = ({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey, true);
     };
-  }, [open]);
+  }, [open, clearSearchOnClose]);
 
   // Focus the search box when the panel opens.
   useEffect(() => {
@@ -140,14 +151,14 @@ const SearchableSelect = ({
 
   const closeAndFocusTrigger = () => {
     setOpen(false);
-    setSearch('');
+    updateSearch('');
     triggerRef.current?.focus();
   };
 
   const pickOption = (o) => {
     if (!o || o.disabled) return;
-    onChange(o.value);
     closeAndFocusTrigger();
+    onChange(o.value);
   };
 
   // Commit the currently-highlighted row (option or the create row).
@@ -167,7 +178,7 @@ const SearchableSelect = ({
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
       e.preventDefault();
       setOpen(true);
-      setSearch('');
+      updateSearch('');
     }
   };
 
@@ -226,7 +237,16 @@ const SearchableSelect = ({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => { if (!disabled) { setOpen((o) => !o); setSearch(''); } }}
+        onClick={() => {
+          if (disabled) return;
+          if (open) {
+            setOpen(false);
+            updateSearch('');
+          } else {
+            setOpen(true);
+            if (clearSearchOnOpen) updateSearch('');
+          }
+        }}
         onKeyDown={handleTriggerKeyDown}
         className={`flex items-center justify-between w-full border rounded-lg cursor-pointer transition outline-none focus-visible:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 ${padding} ${
           open ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-gray-300 hover:border-gray-400'
@@ -272,7 +292,7 @@ const SearchableSelect = ({
                   ref={inputRef}
                   type="text"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => updateSearch(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   placeholder={searchPlaceholder}
                   role="combobox"
@@ -285,8 +305,10 @@ const SearchableSelect = ({
             </div>
           )}
           <ul id={`${id || name || 'ss'}-listbox`} role="listbox" className="overflow-y-auto py-1 flex-1 min-h-0">
-            {filtered.length === 0 && !showCreate ? (
-              <li className="px-3 py-2 text-sm text-gray-400">No matches.</li>
+            {loading ? (
+              <li className="px-3 py-2 text-sm text-gray-400">Searching…</li>
+            ) : filtered.length === 0 && !showCreate ? (
+              <li className="px-3 py-2 text-sm text-gray-400">{renderEmpty ? renderEmpty(search) : emptyMessage}</li>
             ) : (
               filtered.map((o, idx) => {
                 const isActive = String(o.value) === String(value ?? '');
@@ -309,10 +331,7 @@ const SearchableSelect = ({
                     }`}
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      if (o.disabled) return;
-                      onChange(o.value);
-                      setOpen(false);
-                      setSearch('');
+                      pickOption(o);
                     }}
                   >
                     {renderOption ? renderOption(o, isActive) : (
@@ -338,7 +357,7 @@ const SearchableSelect = ({
                   e.preventDefault();
                   onCreateOption(trimmedSearch);
                   setOpen(false);
-                  setSearch('');
+                  updateSearch('');
                 }}
                 className={`px-3 py-2 text-sm cursor-pointer text-green-700 font-medium flex items-center gap-1.5 border-t border-gray-100 ${
                   activeIndex === filtered.length ? 'bg-green-100' : 'hover:bg-green-50'

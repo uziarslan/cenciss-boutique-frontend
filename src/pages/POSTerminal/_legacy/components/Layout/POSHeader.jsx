@@ -9,7 +9,6 @@ import unifiedLogout from '../../utils/unifiedLogout';
 import useOfflineQueue from '../../hooks/useOfflineQueue';
 import useOnlineStatus from '../../hooks/useOnlineStatus';
 import useQrPendingCount from '../../hooks/useQrPendingCount';
-import useKdsReadyCount from '../../hooks/useKdsReadyCount';
 import { canAccessManagement, firstAccessibleRoute } from '../../../../../utils/managementAccess';
 import { getQrSocket, joinOrderRoom } from '../../utils/qrSocket';
 import { isOrderSoundUnlocked, playOrderAlert, subscribeOrderSound, unlockOrderSound } from '../../utils/orderAlertSound';
@@ -38,9 +37,7 @@ const POSHeader = () => {
       : null
   ) || tenantEntitlements?.features;
   const qrEnabled = tenantFeatures?.qrOrdering === true;
-  const kdsEnabled = tenantFeatures?.kds === true;
   const qrPendingCount = useQrPendingCount(qrEnabled);
-  const { total: kdsReadyTotal, byType: kdsReadyByType } = useKdsReadyCount(kdsEnabled);
   const tabletUnreadStorageKey = outletId
     ? `cenciss_pos_tablet_unread:${String(outletId)}`
     : null;
@@ -313,12 +310,12 @@ const POSHeader = () => {
                 size={13}
                 className={`text-slate-400 transition-transform duration-200 ${menuOpen ? 'rotate-180' : ''}`}
               />
-              {(tabletUnreadCount + kdsReadyTotal) > 0 && (
+              {tabletUnreadCount > 0 && (
                 <span
                   className="absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-extrabold tabular-nums text-white shadow-sm ring-2 ring-white lg:hidden"
-                  title={`${kdsReadyTotal} kitchen order${kdsReadyTotal === 1 ? '' : 's'} ready`}
+                  title={`${tabletUnreadCount} tablet order${tabletUnreadCount === 1 ? '' : 's'} waiting`}
                 >
-                  {(tabletUnreadCount + kdsReadyTotal) > 99 ? '99+' : tabletUnreadCount + kdsReadyTotal}
+                  {tabletUnreadCount > 99 ? '99+' : tabletUnreadCount}
                 </span>
               )}
             </button>
@@ -410,11 +407,6 @@ const POSHeader = () => {
                     >
                       <Icon size={18} className="text-amber-500" />
                       {label}
-                      {Number(kdsReadyByType?.[type] || 0) > 0 && (
-                        <span className="ml-auto inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-extrabold tabular-nums text-white shadow-sm" title="Food ready">
-                          {kdsReadyByType[type] > 99 ? '99+' : kdsReadyByType[type]}
-                        </span>
-                      )}
                     </button>
                   ))}
                   <button
@@ -526,16 +518,11 @@ const POSHeader = () => {
               key={type}
               type="button"
               onClick={() => openHeldPanel(type)}
-              className={`inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-bold shadow-sm transition ${Number(kdsReadyByType?.[type] || 0) > 0 ? 'border-emerald-300 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-200/60 hover:bg-emerald-100' : 'border-amber-200 bg-amber-50 text-amber-700 hover:border-amber-300 hover:bg-amber-100'}`}
-              title={Number(kdsReadyByType?.[type] || 0) > 0 ? `${kdsReadyByType[type]} ${label.toLowerCase()} order${kdsReadyByType[type] === 1 ? '' : 's'} ready` : `Open held ${label.toLowerCase()} orders`}
+              className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 text-xs font-bold text-amber-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-100"
+              title={`Open held ${label.toLowerCase()} orders`}
             >
               <Icon size={16} className="shrink-0" />
               <span className="truncate">{label}</span>
-              {Number(kdsReadyByType?.[type] || 0) > 0 && (
-                <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-extrabold tabular-nums text-white shadow-sm">
-                  {kdsReadyByType[type] > 99 ? '99+' : kdsReadyByType[type]}
-                </span>
-              )}
             </button>
           ))}
           <button

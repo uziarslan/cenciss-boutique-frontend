@@ -8,7 +8,7 @@ import FilterBar from '../../components/UI/FilterBar';
 import { useGetOutletsQuery, useGetSalesByCashierQuery, reportQueryOpts } from '../../store/baseApi';
 import ReportDrillDrawer from './ReportDrillDrawer';
 import { exportToCSV } from '../../utils/exportCSV';
-import { resolveBusinessDate } from '../../utils/businessDate';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 import {
   fmt, StatCard, PctBar, ReportCard, ReportSectionHeader, ReportThead,
   ExportButton, ReportEmpty, ReportSkeleton,
@@ -31,10 +31,8 @@ const SalesByCashier = () => {
   useEffect(() => {
     if (!outlets.length) return;
     if (outlets.length === 1 && !selectedOutlet) setSelectedOutlet(outlets[0]._id || '');
-    const businessToday = resolveBusinessDate(outlets, selectedOutlet);
-    setFrom((current) => current === TODAY ? businessToday : current);
-    setTo((current) => current === TODAY ? businessToday : current);
-  }, [outlets, selectedOutlet, setFrom, setSelectedOutlet, setTo]);
+  }, [outlets, selectedOutlet, setSelectedOutlet]);
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet, from, to, setFrom, setTo, defaultFrom: TODAY, defaultTo: TODAY });
 
   const queryParams = useMemo(() => {
     const p = { from, to };

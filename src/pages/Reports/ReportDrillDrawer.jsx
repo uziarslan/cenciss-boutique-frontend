@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { X, Receipt, ChevronDown, ChevronRight, Banknote, CreditCard, Layers, Wallet, CornerDownRight, Landmark } from 'lucide-react';
+import { X, Receipt, ChevronDown, Banknote, CreditCard, Layers, Wallet, Landmark, ShoppingBag } from 'lucide-react';
 import clsx from 'clsx';
-import { useGetSalesTransactionsQuery, reportQueryOpts } from '../../store/baseApi';
+import { useGetSalesTransactionsQuery, useGetSalesTransactionByIdQuery, reportQueryOpts } from '../../store/baseApi';
 import { fmt } from './ReportShared';
 import { formatInTimeZone } from '../../utils/datetime';
 import Portal from '../../components/UI/Portal';
@@ -24,6 +24,10 @@ export const discountRateFor = (tx) => (
 // One expandable transaction row.
 export const TxnRow = ({ tx, tz }) => {
   const [open, setOpen] = useState(false);
+  const { data: detailedTx, isFetching: detailFetching } = useGetSalesTransactionByIdQuery(tx?._id, {
+    skip: !open || !tx?._id,
+  });
+  const detail = detailedTx || tx;
   const pm = PAYMENT_META[tx.paymentMethod] ?? { label: tx.paymentMethod, Icon: Banknote };
   const PmIcon = pm.Icon;
   const isRefund = tx.isRefund || tx.status === 'refunded';
@@ -42,85 +46,85 @@ export const TxnRow = ({ tx, tz }) => {
     `${pm.label}${tx.cardLast4 ? ` ****${tx.cardLast4}` : ''}`,
   ].filter(Boolean).join(' · ');
 
+  const address = detail?.deliveryAddress
+    ? [detail.deliveryAddress.label, detail.deliveryAddress.street, detail.deliveryAddress.area, detail.deliveryAddress.city].filter(Boolean).join(', ')
+    : '';
+  const orderType = detail?.orderType === 'retail' || detail?.orderType === 'walk-in' ? 'Walk-in' : String(detail?.orderType || '').replaceAll('-', ' ');
+
   return (
-    <div className="border border-slate-100 rounded-xl overflow-hidden">
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-slate-50/70 transition-colors"
+        className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50"
       >
-        <span className="pt-0.5 shrink-0">
-          {open ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
-        </span>
+        <ChevronDown size={16} className={clsx('shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
-            <p className="text-sm font-semibold text-gray-900 whitespace-nowrap">
+            <p className="truncate text-sm font-bold text-slate-800">
               {tx.transactionNumber || '—'}
               {isRefund && <span className="ml-2 text-[10px] font-bold uppercase text-rose-600">Refund</span>}
               {isHeld && <span className="ml-2 text-[10px] font-bold uppercase text-amber-600">Held</span>}
             </p>
-            <span className={clsx('text-sm font-bold tabular-nums whitespace-nowrap', isRefund ? 'text-rose-600' : 'text-gray-900')}>
-              Rs. {fmt(tx.totalAmount)}
-            </span>
+            <div className="shrink-0 text-right"><p className={clsx('text-sm font-bold tabular-nums', isRefund ? 'text-rose-600' : 'text-slate-900')}>PKR {fmt(tx.totalAmount)}</p><span className="text-[10px] font-bold uppercase tracking-wide text-emerald-600">{String(tx.status || 'completed').replaceAll('-', ' ')}</span></div>
           </div>
-          <p className="flex items-center gap-1 text-[11px] text-gray-400 mt-0.5 truncate">
-            <PmIcon size={11} className="text-gray-400 shrink-0" />
-            <span className="truncate">{meta}</span>
-          </p>
+          <p className="mt-0.5 truncate text-xs text-slate-500">{tx.createdAt ? formatInTimeZone(tx.createdAt, tz, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : '—'}{tx.cashierName ? ` · ${tx.cashierName}` : ''}{tx.customerName ? ` · ${tx.customerName}` : ''}</p>
+          <p className="mt-1 truncate text-[11px] text-slate-400">{(tx.items ?? []).map((item) => `${item.name}${Number(item.qty || 0) > 1 ? ` ×${item.qty}` : ''}`).join(' · ') || meta}</p>
         </div>
       </button>
 
       {open && (
-        <div className="border-t border-slate-100 bg-slate-50/40 px-3 py-2.5 space-y-2">
-          {/* Line items */}
-          <div className="space-y-1">
-            {(tx.items ?? []).map((it, i) => (
-              <div key={i} className="flex items-center gap-2 text-xs">
-                <CornerDownRight size={11} className="text-gray-300 shrink-0" />
-                <span className="flex-1 min-w-0 truncate text-gray-700">
-                  {it.name}{(it.variation?.name || it.variationName) ? ` (${it.variation?.name || it.variationName})` : ''}
-                </span>
-                <span className="text-gray-400 tabular-nums whitespace-nowrap">{it.qty} × {fmt(it.unitPrice)}</span>
-                <span className="w-20 text-right font-medium text-gray-700 tabular-nums">{fmt(it.lineTotal ?? it.qty * it.unitPrice)}</span>
-              </div>
-            ))}
+        <div className="border-t border-slate-100 bg-slate-50/60 px-4 pb-3 pt-2.5">
+          {detailFetching && !detailedTx ? <div className="mb-2 h-16 animate-pulse rounded-xl bg-slate-100" /> : <>
+          <div className="mb-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+            {orderType && <span className="font-medium capitalize text-slate-600">{orderType}</span>}
+            {detail.businessDate && <span>Business day {detail.businessDate}</span>}
+            {address && <span className="max-w-full truncate">Delivery: {address}</span>}
+            <span className="inline-flex items-center gap-1"><PmIcon size={11} />{pm.label}{detail.cardLast4 ? ` ****${detail.cardLast4}` : ''}</span>
+          </div>
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {(detail.items ?? []).map((it, i) => {
+              const imageUrl = it.retailVariant?.product?.imageUrl || it.imageUrl || it.image || '';
+              const sku = it.skuSnapshot || it.retailVariant?.sku || '';
+              const optionText = (it.optionsSnapshot || []).map((option) => option.value).filter(Boolean).join(' · ') || it.variation?.name || it.variationName || it.variant || '';
+              return <div key={it._id || i} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-slate-300">{imageUrl ? <img src={imageUrl} alt={it.name || 'Product'} className="h-full w-full object-cover" loading="lazy" /> : <ShoppingBag size={18} />}</div>
+                <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-slate-800">{it.name}{optionText && !it.name?.includes(optionText) ? ` · ${optionText}` : ''}</p><p className="mt-0.5 truncate text-[10px] text-slate-500">{optionText ? `Variant: ${optionText}` : ''}{optionText && sku ? ' · ' : ''}{sku ? `SKU ${sku}` : ''}</p></div>
+                <div className="shrink-0 text-right"><p className="text-[10px] text-slate-500">Qty {it.qty}</p><p className="text-[10px] tabular-nums text-slate-500">PKR {fmt(it.unitPrice)}</p></div>
+                <p className="w-[88px] shrink-0 text-right text-xs font-semibold tabular-nums text-slate-800">PKR {fmt(it.lineTotal ?? it.qty * it.unitPrice)}</p>
+              </div>;
+            })}
           </div>
 
-          {(tx.customerName || tx.customerPhone || tx.onlineTransferReference || tx.notes) && (
+          {(detail.customerName || detail.customerPhone || detail.onlineTransferReference || detail.notes) && (
             <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-600 space-y-0.5">
-              {(tx.customerName || tx.customerPhone) && (
-                <p><span className="font-semibold text-slate-700">Customer:</span> {[tx.customerName, tx.customerPhone].filter(Boolean).join(' · ')}</p>
+              {(detail.customerName || detail.customerPhone) && (
+                <p><span className="font-semibold text-slate-700">Customer:</span> {[detail.customerName, detail.customerPhone].filter(Boolean).join(' · ')}</p>
               )}
-              {tx.onlineTransferReference && (
-                <p><span className="font-semibold text-slate-700">Transfer reference:</span> {tx.onlineTransferReference}</p>
+              {detail.onlineTransferReference && (
+                <p><span className="font-semibold text-slate-700">Transfer reference:</span> {detail.onlineTransferReference}</p>
               )}
-              {tx.notes && <p><span className="font-semibold text-slate-700">Notes:</span> {tx.notes}</p>}
+              {detail.notes && <p><span className="font-semibold text-slate-700">Notes:</span> {detail.notes}</p>}
             </div>
           )}
 
-          {/* Totals breakdown */}
-          <div className="pt-2 border-t border-slate-200/70 space-y-0.5 text-xs">
-            <div className="flex justify-between text-gray-500"><span>Subtotal</span><span className="tabular-nums">{fmt(tx.subtotal)}</span></div>
-            {tx.taxAmount > 0 && (
+          <div className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
+            <div className="flex justify-between text-slate-500"><span>Subtotal</span><span className="tabular-nums">PKR {fmt(detail.subtotal)}</span></div>
+            {detail.taxAmount > 0 && (
               <div className="flex justify-between text-gray-500">
-                <span>Tax{tx.effectiveTaxRate ? ` (${fmtRate(tx.effectiveTaxRate)}%)` : ''}</span>
-                <span className="tabular-nums">{fmt(tx.taxAmount)}</span>
+                <span>Tax{detail.effectiveTaxRate ? ` (${fmtRate(detail.effectiveTaxRate)}%)` : ''}</span>
+                <span className="tabular-nums">PKR {fmt(detail.taxAmount)}</span>
               </div>
             )}
-            {tx.discountAmount > 0 && (
+            {detail.discountAmount > 0 && (
               <div className="flex justify-between text-rose-600">
                 <span>Discount{discountRate > 0 ? ` (${fmtRate(discountRate)}%)` : ''}</span>
-                <span className="tabular-nums">- {fmt(tx.discountAmount)}</span>
+                <span className="tabular-nums">− PKR {fmt(detail.discountAmount)}</span>
               </div>
             )}
-            <div className="flex justify-between font-bold text-gray-900 pt-0.5"><span>Total</span><span className="tabular-nums">{fmt(tx.totalAmount)}</span></div>
-            {tx.paymentMethod === 'card' && tx.cardLast4 && (
-              <div className="flex justify-between text-gray-500"><span>Card</span><span className="tabular-nums">****{tx.cardLast4}</span></div>
-            )}
-            {tx.paymentMethod === 'online-transfer' && (
-              <span className="text-xs text-slate-500">Ref: {tx.onlineTransferReference || '—'}</span>
-            )}
+            <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-800"><span>Total</span><span className="tabular-nums">PKR {fmt(detail.totalAmount)}</span></div>
           </div>
+          </>}
         </div>
       )}
     </div>

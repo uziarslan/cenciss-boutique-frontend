@@ -7,8 +7,11 @@ const releaseServiceWorker = (buildId) => ({
   name: 'cenciss-release-service-worker',
   apply: 'build',
   async closeBundle() {
+    const sourceWorkerPath = resolve(process.cwd(), 'public/sw.js');
     const workerPath = resolve(process.cwd(), 'build/sw.js');
-    const worker = await readFile(workerPath, 'utf8');
+    // Read the source so repeated local builds do not depend on whether Vite
+    // recopied the public service worker over a previously stamped build file.
+    const worker = await readFile(sourceWorkerPath, 'utf8');
     const token = '__CENCISS_BUILD_ID__';
     if (!worker.includes(token)) {
       throw new Error('The service-worker build ID placeholder is missing.');

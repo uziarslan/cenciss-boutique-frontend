@@ -23,6 +23,7 @@ const BillingCenter = lazy(() => import('./pages/Billing/BillingCenter'));
 const VendorList = lazy(() => import('./pages/Vendors/VendorList'));
 const VendorForm = lazy(() => import('./pages/Vendors/VendorForm'));
 const VendorDetail = lazy(() => import('./pages/Vendors/VendorDetail'));
+const Customers = lazy(() => import('./pages/Customers/Customers'));
 
 const ProductList = lazy(() => import('./pages/Products/ProductList'));
 const ProductForm = lazy(() => import('./pages/Products/ProductForm'));
@@ -45,8 +46,6 @@ const SalesByItem = lazy(() => import('./pages/Reports/SalesByItem'));
 const SalesByCashier = lazy(() => import('./pages/Reports/SalesByCashier'));
 const HourlyBreakdown = lazy(() => import('./pages/Reports/HourlyBreakdown'));
 const CancelledOrders = lazy(() => import('./pages/Reports/CancelledOrders'));
-const OrderLifecycle = lazy(() => import('./pages/Reports/OrderLifecycle'));
-const KitchenCounterSales = lazy(() => import('./pages/Reports/KitchenCounterSales'));
 
 const InventoryLayout = lazy(() => import('./pages/Inventory/InventoryLayout'));
 const StockList = lazy(() => import('./pages/Inventory/StockList'));
@@ -89,11 +88,9 @@ const TaxSettings = lazy(() => import('./pages/Settings/TaxSettings'));
 const AttendanceDevices = lazy(() => import('./pages/Settings/AttendanceDevices'));
 const FaceTerminals = lazy(() => import('./pages/Settings/FaceTerminals'));
 const PrinterSettings = lazy(() => import('./pages/Settings/BoutiquePrinterSettings'));
-const KdsSettings = lazy(() => import('./pages/Settings/KdsSettings'));
 const ShopifySettings = lazy(() => import('./pages/Settings/ShopifySettings'));
 const MenuManagement = lazy(() => import('./pages/Menu/MenuManagement'));
 const Sessions = lazy(() => import('./pages/POS/Sessions'));
-const KdsBoard = lazy(() => import('./pages/KDS/KdsBoard'));
 const RiderOperations = lazy(() => import('./pages/Riders/RiderOperations'));
 
 const Tables = lazy(() => import('./pages/Tables/Tables'));
@@ -158,13 +155,12 @@ const ASSET_PERMS = [
   'assets.accounting',
 ];
 const POS_PERMS = ['reports.salesSummary', 'pos.manage'];
-const SETTINGS_PERMS = ['settings.users', 'settings.roles', 'settings.outlets', 'settings.printers', 'settings.kds', 'settings.integrations'];
+const SETTINGS_PERMS = ['settings.users', 'settings.roles', 'settings.outlets', 'settings.printers', 'settings.integrations'];
 const REPORT_PERMS = [
   'reports.cogs', 'reports.spend', 'reports.priceHistory',
   'reports.vendorPerformance', 'reports.aging', 'reports.salesSummary',
   'reports.salesTransactions',
   'reports.salesByItem', 'reports.salesByCashier', 'reports.hourly',
-  'reports.orderLifecycle', 'reports.kitchenCounterSales',
 ];
 
 // Decides what `/` and any nested `/*` look like:
@@ -234,6 +230,7 @@ const AppRoutes = () => (
         <Route path="billing" element={<ProtectedRoute allowedRoles={['owner', 'financeManager']}><BillingCenter /></ProtectedRoute>} />
 
         {/* ── Vendors ── */}
+        <Route path="customers" element={Any(['customers.view', 'customers.edit'], <Customers />)} />
         <Route path="vendors" element={F('purchasing', 'vendors.manage', <VendorList />)} />
         <Route path="vendors/new" element={F('purchasing', 'vendors.manage', <VendorForm />)} />
         <Route path="vendors/:id" element={F('purchasing', 'vendors.manage', <VendorDetail />)} />
@@ -259,8 +256,6 @@ const AppRoutes = () => (
         {/* ── POS Sessions ── */}
         <Route path="pos/sessions" element={FAny('pos', POS_PERMS, <Sessions />)} />
 
-        {/* Kitchen Display System — admin entitlement plus outlet KDS settings. */}
-        <Route path="kds" element={F('kds', 'kds.view', <KdsBoard />)} />
         <Route path="rider-operations" element={FAny('riderTracking', ['riderTracking.live', 'riderTracking.history'], <RiderOperations />)} />
 
         {/* ── Accounting ── */}
@@ -302,8 +297,6 @@ const AppRoutes = () => (
           <Route path="sales-by-cashier" element={P('reports.salesByCashier', <SalesByCashier />)} />
           <Route path="hourly-breakdown" element={P('reports.hourly', <HourlyBreakdown />)} />
           <Route path="cancelled-orders" element={P('reports.salesSummary', <CancelledOrders />)} />
-          <Route path="order-lifecycle" element={F('kds', 'reports.orderLifecycle', <OrderLifecycle />)} />
-          <Route path="kitchen-counter-sales" element={F('kds', 'reports.kitchenCounterSales', <KitchenCounterSales />)} />
           {/* Membership / Rewards reports — gated by membershipRewards feature.
               Pages render an inline "feature disabled" notice rather than 404
               if the user navigates while the flag is off. */}
@@ -336,7 +329,6 @@ const AppRoutes = () => (
           <Route path="outlets" element={P('settings.outlets', <Outlets />)} />
           <Route path="integrations/shopify" element={P('settings.integrations', <ShopifySettings />)} />
           <Route path="printers" element={P('settings.printers', <PrinterSettings />)} />
-          <Route path="kds" element={<ProtectedRoute feature="kds" allowedRoles={['owner']}><KdsSettings /></ProtectedRoute>} />
           <Route
             path="tax"
             element={

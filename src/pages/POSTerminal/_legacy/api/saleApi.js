@@ -126,16 +126,6 @@ export const getRiderDispatchLive = async (outletId) => {
     return response.data?.data ?? null;
 };
 
-export const getRiderPerformance = async (params) => {
-    const response = await api.get('/api/rider-tracking/performance', { params });
-    return response;
-};
-
-export const saveRiderDeliveryReview = async (orderId, data) => {
-    const response = await api.put(`/api/rider-tracking/orders/${encodeURIComponent(orderId)}/review`, data);
-    return response;
-};
-
 export const overrideRiderReturn = async (assignmentId, data) => {
     const response = await api.patch(`/api/rider-tracking/assignments/${encodeURIComponent(assignmentId)}/return`, data);
     return response;

@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Navigate, useLocation } from 'react-router';
-import { Banknote, Tag, Users, Clock, BarChart3, Package, Activity, Sparkles, Ban, ReceiptText, ChefHat, ListChecks } from 'lucide-react';
+import { Banknote, Tag, Users, Clock, BarChart3, Package, Activity, Sparkles, Ban, ReceiptText } from 'lucide-react';
 import clsx from 'clsx';
 import usePermissions from '../../hooks/usePermissions';
 import useFeatures from '../../hooks/useFeatures';
@@ -15,8 +15,6 @@ const TABS = [
   { to: '/reports/sales-by-cashier',     label: 'Sales by Cashier',     icon: Users      },
   { to: '/reports/hourly-breakdown',     label: 'Hourly Breakdown',     icon: Clock      },
   { to: '/reports/cancelled-orders',     label: 'Cancelled Orders',     icon: Ban        },
-  { to: '/reports/order-lifecycle',      label: 'Order Lifecycle',      icon: ListChecks, feature: 'kds' },
-  { to: '/reports/kitchen-counter-sales', label: 'Kitchen vs Counter',  icon: ChefHat,    feature: 'kds' },
   { to: '/reports/membership-movements', label: 'Rewards Movements',    icon: Activity,  feature: 'membershipRewards' },
   { to: '/reports/membership-summary',   label: 'Rewards Summary',      icon: Sparkles,  feature: 'membershipRewards' },
 ];
@@ -37,8 +35,6 @@ const ReportsLayout = () => {
     '/reports/sales-by-cashier': 'reports.salesByCashier',
     '/reports/hourly-breakdown': 'reports.hourly',
     '/reports/cancelled-orders': 'reports.salesSummary',
-    '/reports/order-lifecycle': 'reports.orderLifecycle',
-    '/reports/kitchen-counter-sales': 'reports.kitchenCounterSales',
   };
 
   const visibleTabs = TABS.filter(({ to, feature }) => {

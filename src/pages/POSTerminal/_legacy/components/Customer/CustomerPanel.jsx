@@ -11,6 +11,7 @@ import {
   updateCustomerAddresses,
 } from '../../store/slices/orderSlice';
 import AddressModal from './AddressModal';
+import CustomerAddressBook from '../../../../../components/UI/CustomerAddressBook';
 import toast from 'react-hot-toast';
 
 const CustomerPanel = () => {
@@ -234,6 +235,17 @@ const CustomerPanel = () => {
             <X size={13} />
           </button>
         </div>
+
+        <CustomerAddressBook
+          customer={customer}
+          manageOnly
+          label="Saved customer addresses"
+          onCustomerChange={(updatedCustomer) => {
+            dispatch(setCustomer(updatedCustomer));
+            const selected = updatedCustomer.addresses?.find((address) => String(address._id) === String(deliveryAddress?._id));
+            if (selected) dispatch(setDeliveryAddress(selected));
+          }}
+        />
 
         {/* Prompt to add name if none set */}
         {!customer.name && !editingName && (

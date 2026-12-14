@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { Search, X } from 'lucide-react';
 import {
@@ -38,7 +38,6 @@ import {
   Printer,
   ShoppingBag,
   ReceiptText,
-  ChefHat,
   Bike,
   Factory,
 } from 'lucide-react';
@@ -47,7 +46,6 @@ import useAuth from '../../hooks/useAuth';
 import usePermissions from '../../hooks/usePermissions';
 import useFeatures from '../../hooks/useFeatures';
 import logo from '../../assets/logo.png';
-import { getOutlets } from '../../api/outletApi';
 
 const FINANCE = ['owner', 'financeManager'];
 const OWNER   = ['owner'];
@@ -89,11 +87,11 @@ export const NAV_ITEMS = [
   { to: '/assets/accounting', label: 'Asset Accounting', icon: Scale,          roles: FINANCE, indent: true, feature: 'assetAudit' },
 
   { groupLabel: 'Operations' },
+  { to: '/customers',       label: 'Customers',       icon: Users,           roles: ['owner', 'financeManager', 'purchaseManager', 'receivingStaff', 'cashier'] },
   { to: '/menu',            label: 'Menu Management',  icon: PackageOpen,     roles: OWNER,                                         feature: 'menu' },
   { to: '/store/stock',      label: 'Raw Materials',  icon: Warehouse,       roles: ['owner', 'purchaseManager', 'receivingStaff'], feature: 'store', activeMatch: '/store' },
   { to: '/production',       label: 'Manufacturing',  icon: Factory,         roles: ['owner', 'purchaseManager', 'receivingStaff'], activeMatch: '/production' },
   { to: '/retail-inventory', label: 'Finished Goods', icon: Boxes,           roles: ['owner', 'purchaseManager', 'receivingStaff'], activeMatch: '/retail-inventory' },
-  { to: '/kds',             label: 'Kitchen Display',  icon: ChefHat,         roles: ['owner', 'financeManager', 'purchaseManager', 'receivingStaff', 'cashier'], feature: 'kds' },
   { to: '/rider-operations', label: 'Rider Operations', icon: Bike,            roles: FINANCE, feature: 'riderTracking' },
   { to: '/pos/sessions',    label: 'POS Sessions',     icon: Monitor,         roles: FINANCE,                                       feature: 'pos' },
   { to: '/allowances',      label: 'Staff Allowances', icon: Wallet,          roles: FINANCE,                                       feature: 'payroll' },
@@ -118,8 +116,6 @@ export const NAV_ITEMS = [
   { to: '/reports/sales-by-cashier',     label: 'Sales by Cashier',     icon: Users,      roles: FINANCE, indent: true, feature: 'reports' },
   { to: '/reports/hourly-breakdown',     label: 'Hourly Breakdown',     icon: Clock,      roles: FINANCE, indent: true, feature: 'reports' },
   { to: '/reports/cancelled-orders',     label: 'Cancelled Orders',     icon: Ban,        roles: FINANCE, indent: true, feature: 'reports' },
-  { to: '/reports/order-lifecycle',      label: 'Order Lifecycle',      icon: Clock,      roles: FINANCE, indent: true, feature: 'kds' },
-  { to: '/reports/kitchen-counter-sales', label: 'Kitchen vs Counter',  icon: ChefHat,    roles: FINANCE, indent: true, feature: 'kds' },
   { to: '/reports/membership-movements', label: 'Rewards Movements',    icon: Activity,   roles: FINANCE, indent: true, feature: 'membershipRewards' },
   { to: '/reports/membership-summary',   label: 'Rewards Summary',      icon: Sparkles,   roles: FINANCE, indent: true, feature: 'membershipRewards' },
 
@@ -129,7 +125,6 @@ export const NAV_ITEMS = [
   { to: '/settings/outlets',            label: 'Outlets',            icon: PackageOpen, roles: OWNER, indent: true },
   { to: '/settings/integrations/shopify', label: 'Shopify',           icon: ShoppingBag, roles: FINANCE, indent: true },
   { to: '/settings/printers',           label: 'Printer Settings',   icon: Printer,     roles: OWNER, indent: true },
-  { to: '/settings/kds',                label: 'KDS Settings',       icon: ChefHat,     roles: OWNER, indent: true, feature: 'kds' },
   { to: '/settings/tax',                label: 'Tax & FBR',          icon: Percent,     roles: OWNER, indent: true },
   { to: '/settings/attendance-devices', label: 'Attendance Devices', icon: Smartphone,  roles: OWNER, indent: true },
   { to: '/settings/face-terminals',     label: 'Face Terminals',     icon: ScanFace,    roles: OWNER, indent: true, feature: 'attendanceExternalDevice' },
@@ -141,6 +136,7 @@ export const buildPermChecks = (has) => ({
   '/dashboard':                        () => has('dashboard.view'),
   '/vendors':                          () => has('vendors.manage'),
   '/products':                         () => has('products.manage'),
+  '/customers':                        () => has('customers.view') || has('customers.edit'),
   '/purchases':                        () => ['purchases.view', 'purchases.create', 'purchases.post', 'purchases.edit', 'purchases.delete'].some(has),
   '/payments':                         () => ['payments.view', 'payments.record', 'payments.edit', 'payments.delete'].some(has),
   '/accounting/chart-of-accounts':     () => has('accounting.coa'),
@@ -158,7 +154,6 @@ export const buildPermChecks = (has) => ({
   '/menu':                             () => has('menu.manage'),
   '/store/stock':                      () => has('store.view'),
   '/inventory/stock':                  () => has('inventory.view'),
-  '/kds':                              () => has('kds.view'),
   '/rider-operations':                 () => has('riderTracking.live') || has('riderTracking.history'),
   '/pos/sessions':                     () => has('reports.salesSummary') || has('pos.manage'),
   '/allowances':                       () => has('allowances.view') || has('allowances.manage'),
@@ -175,8 +170,6 @@ export const buildPermChecks = (has) => ({
   '/reports/sales-by-cashier':         () => has('reports.salesByCashier'),
   '/reports/hourly-breakdown':         () => has('reports.hourly'),
   '/reports/cancelled-orders':         () => has('reports.salesSummary'),
-  '/reports/order-lifecycle':          () => has('reports.orderLifecycle'),
-  '/reports/kitchen-counter-sales':    () => has('reports.kitchenCounterSales'),
   '/tables':                           () => has('tables.manage'),
   '/loyalty':                          () => has('loyalty.manage'),
   '/loyalty/members':                  () => has('loyalty.manage'),
@@ -240,37 +233,9 @@ const Sidebar = ({ onClose }) => {
     return bases.some((b) => pathname === b || pathname.startsWith(b + '/'));
   };
   const hiddenTabs = new Set(user?.sidebarPreferences?.hiddenTabs ?? []);
-  const [kdsEnabled, setKdsEnabled] = useState(false);
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const matches = (item) => !q || (item.label && item.label.toLowerCase().includes(q));
-
-  useEffect(() => {
-    if (!hasFeature('kds')) {
-      setKdsEnabled(false);
-      return undefined;
-    }
-    let active = true;
-    const loadKdsAvailability = () => getOutlets({ limit: 100 })
-      .then(({ data }) => {
-        if (!active) return;
-        const rows = data?.data || [];
-        const assignedId = String(user?.outletRef?._id || user?.outletRef || '');
-        const assignedCode = String(user?.outletCode || user?.outlet || '');
-        const available = role === 'owner'
-          ? rows.some((outlet) => outlet.kds?.enabled === true)
-          : rows.some((outlet) => outlet.kds?.enabled === true
-            && (String(outlet._id) === assignedId || String(outlet.code) === assignedCode));
-        setKdsEnabled(available);
-      })
-      .catch(() => { if (active) setKdsEnabled(false); });
-    loadKdsAvailability();
-    window.addEventListener('kds-settings-changed', loadKdsAvailability);
-    return () => {
-      active = false;
-      window.removeEventListener('kds-settings-changed', loadKdsAvailability);
-    };
-  }, [hasFeature, role, user?.outlet, user?.outletCode, user?.outletRef]);
 
   // User initials for footer chip
   const initials = (() => {
@@ -283,7 +248,6 @@ const Sidebar = ({ onClose }) => {
   // ── Render a single normal nav item ────────────────────────────────────────
   const renderNavItem = (item) => {
     if (!matches(item)) return null;
-    if (item.to === '/kds' && !kdsEnabled) return null;
     if (hiddenTabs.has(item.to)) return null;
     const permFn = permChecks[item.to];
     if (permFn) {

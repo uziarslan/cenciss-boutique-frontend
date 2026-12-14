@@ -9,7 +9,6 @@ import {
   Route,
   Save,
   Settings2,
-  Trophy,
   WifiOff,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -18,7 +17,6 @@ import HeroBanner from '../../components/UI/HeroBanner';
 import SearchableSelect from '../../components/UI/SearchableSelect';
 import StatTile from '../../components/UI/StatTile';
 import RiderLiveMap from '../../components/Riders/RiderLiveMap';
-import RiderPerformanceReport from '../../components/Riders/RiderPerformanceReport';
 import { getOutlets } from '../../api/outletApi';
 import {
   getRiderHistory,
@@ -31,8 +29,11 @@ import useFeatures from '../../hooks/useFeatures';
 import usePermissions from '../../hooks/usePermissions';
 import { getOpsSocket } from '../../utils/opsSocket';
 import useQueryState from '../../hooks/useQueryState';
+import useOutletBusinessDateDefaults from '../../hooks/useOutletBusinessDateDefaults';
 
-const dateValue = (date) => date.toISOString().slice(0, 10);
+const dateValue = (date) => date.toLocaleDateString('en-CA');
+const INITIAL_TO_DATE = dateValue(new Date());
+const INITIAL_FROM_DATE = dateValue(new Date(Date.now() - (7 * 86_400_000)));
 const humanStatus = (value) => String(value || 'unknown').replaceAll('_', ' ');
 const orderStatus = (assignment) => assignment.status === 'returned_to_restaurant' && assignment.deliveryOutcome
   ? assignment.deliveryOutcome
@@ -90,13 +91,15 @@ const RiderOperations = () => {
   const [tab, setTab] = useQueryState('tab', 'live');
   const [history, setHistory] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [from, setFrom] = useQueryState('from', dateValue(new Date(Date.now() - (7 * 86_400_000))));
-  const [to, setTo] = useQueryState('to', dateValue(new Date()));
+  const [from, setFrom] = useQueryState('from', INITIAL_FROM_DATE);
+  const [to, setTo] = useQueryState('to', INITIAL_TO_DATE);
   const [routeData, setRouteData] = useState(null);
   const [routeLoading, setRouteLoading] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
   const configDirty = useRef(false);
-  const [config, setConfig] = useState({ latitude: '', longitude: '', geofenceRadiusMeters: '150', locationRetentionDays: '90', staleAfterSeconds: '120', performanceEnabled: false });
+  const [config, setConfig] = useState({ latitude: '', longitude: '', geofenceRadiusMeters: '150', locationRetentionDays: '90', staleAfterSeconds: '120' });
+
+  useOutletBusinessDateDefaults({ outlets, selectedOutlet: outletId, setFrom, setTo, defaultFrom: INITIAL_FROM_DATE, defaultTo: INITIAL_TO_DATE, daysBefore: 7 });
 
   useEffect(() => {
     let active = true;
@@ -131,7 +134,6 @@ const RiderOperations = () => {
           geofenceRadiusMeters: String(tracking.geofenceRadiusMeters ?? 150),
           locationRetentionDays: String(tracking.locationRetentionDays ?? 90),
           staleAfterSeconds: String(tracking.staleAfterSeconds ?? 120),
-          performanceEnabled: tracking.performanceEnabled === true,
         });
       }
     } catch (error) {
@@ -174,7 +176,7 @@ const RiderOperations = () => {
     if (!outletId) return;
     setHistoryLoading(true);
     try {
-      const { data } = await getRiderHistory({ outletId, from: `${from}T00:00:00`, to: `${to}T23:59:59.999`, limit: 200 });
+      const { data } = await getRiderHistory({ outletId, from, to, limit: 200 });
       setHistory(data?.data || null);
       setRouteData(null);
     } catch (error) {
@@ -201,16 +203,15 @@ const RiderOperations = () => {
   };
 
   const saveConfig = async () => {
-    const numericConfig = Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'performanceEnabled'));
+    const numericConfig = config;
     if (Object.values(numericConfig).some((value) => String(value).trim() === '')) {
       toast.error('Outlet latitude, longitude, and all tracking settings are required.');
       return;
     }
     const payload = {
       ...Object.fromEntries(Object.entries(numericConfig).map(([key, value]) => [key, Number(value)])),
-      performanceEnabled: config.performanceEnabled === true,
     };
-    if (Object.entries(payload).some(([key, value]) => key !== 'performanceEnabled' && !Number.isFinite(value))) {
+    if (Object.values(payload).some((value) => !Number.isFinite(value))) {
       toast.error('Enter valid numbers for all tracking settings.');
       return;
     }
@@ -268,7 +269,6 @@ const RiderOperations = () => {
         {[
           ['live', 'Live Fleet', MapPinned, true],
           ['history', 'History & Routes', Route, has('riderTracking.history')],
-          ['performance', 'Performance & Charges', Trophy, live?.outlet?.riderTracking?.performanceEnabled === true && (has('riderTracking.live') || has('riderTracking.history'))],
           ['settings', 'Tracking Settings', Settings2, has('riderTracking.manage')],
         ].filter(([, , , visible]) => visible).map(([value, label, Icon]) => (
           <button key={value} type="button" onClick={() => setTab(value)} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${tab === value ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>
@@ -378,8 +378,6 @@ const RiderOperations = () => {
             </div>
           </section>
         </div>
-      ) : tab === 'performance' ? (
-        <RiderPerformanceReport outletId={outletId} canEdit={has('riderTracking.assign') || has('riderTracking.history')} />
       ) : (
         <div className="max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-5"><h2 className="text-lg font-bold text-slate-900">Outlet tracking configuration</h2><p className="mt-1 text-sm text-slate-500">Set the restaurant pin, duty geofence, route retention, and GPS delay warning. A rider is marked offline only when both GPS uploads and device signals stop.</p></div>
@@ -392,10 +390,6 @@ const RiderOperations = () => {
               ['staleAfterSeconds', 'GPS delay warning (seconds)', '30 to 900; offline timeout is calculated automatically'],
             ].map(([key, label, hint]) => <label key={key} className="text-sm font-semibold text-slate-700">{label}<input type="number" value={config[key]} onChange={(event) => { configDirty.current = true; setConfig((current) => ({ ...current, [key]: event.target.value })); }} className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" /><span className="mt-1 block text-[11px] font-normal text-slate-400">{hint}</span></label>)}
           </div>
-          <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            <input type="checkbox" checked={config.performanceEnabled} onChange={(event) => { configDirty.current = true; setConfig((current) => ({ ...current, performanceEnabled: event.target.checked })); }} className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-            <span><strong className="block text-sm text-slate-800">Rider ratings and manual charge reporting</strong><span className="mt-1 block text-xs font-normal text-slate-500">Adds optional behavior stars, informational rider/fuel charges, date-range rankings, and Rider of the Week. No accounting entries are created.</span></span>
-          </label>
           <div className="mt-6"><Button variant="primary" icon={Save} onClick={saveConfig} disabled={savingConfig}>{savingConfig ? 'Saving…' : 'Save tracking settings'}</Button></div>
         </div>
       )}

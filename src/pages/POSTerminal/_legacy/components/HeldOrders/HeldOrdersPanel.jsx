@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { formatDistanceToNow } from 'date-fns';
 import toast from 'react-hot-toast';
-import { Pause, X, Play, Trash2, Hash, Clock, ShoppingBag, UtensilsCrossed, Bike, WifiOff, ArrowRightLeft, Minus, Plus, Printer, UserPlus, TabletSmartphone, Store, Phone, Ban, ChevronDown, ChevronUp, Banknote, CreditCard, RefreshCw, NotebookPen, CheckCircle2, Search } from 'lucide-react';
+import { Pause, X, Play, Trash2, Hash, Clock, ShoppingBag, UtensilsCrossed, Bike, WifiOff, ArrowRightLeft, Minus, Plus, Printer, UserPlus, TabletSmartphone, Store, Phone, Ban, ChevronDown, ChevronUp, Banknote, CreditCard, RefreshCw, NotebookPen, Search } from 'lucide-react';
 import FloatingSelect from '../../../../../components/UI/FloatingSelect';
-import { acknowledgeKdsReady, getHeldOrders, getOrderWastePreview, resumeHeldOrder, cancelHeldOrder, moveHeldOrderItem } from '../../api/sessionApi';
+import { getHeldOrders, getOrderWastePreview, resumeHeldOrder, cancelHeldOrder, moveHeldOrderItem } from '../../api/sessionApi';
 import { buildMenuRateLookup, loadHeldOrder, syncMenuRates } from '../../store/slices/cartSlice';
 import {
   setOrderType,
@@ -1210,26 +1210,6 @@ const HeldOrdersPanel = ({ isMobile, isOpen, onClose, initialType = 'dine-in', m
       });
   };
 
-  const handleReadyAcknowledgement = async (order) => {
-    const kdsId = order.kds?._id;
-    if (!kdsId) return;
-    try {
-      await acknowledgeKdsReady(kdsId);
-      setOrders((current) => {
-        const next = order.readyOnly
-          ? current.filter((row) => row._id !== order._id)
-          : current.map((row) => row._id === order._id
-            ? { ...row, kds: { ...row.kds, cashierAcknowledgedAt: new Date().toISOString() } }
-            : row);
-        setCachedHeldOrders(outletCode, next);
-        return next;
-      });
-      toast.success(`Ready order ${order.transactionNumber || ''} acknowledged.`);
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Could not acknowledge this ready order.');
-    }
-  };
-
   const availableOrders = orders
     .filter((order) => !supersededServerHoldIds.has(String(order._id)))
     .filter((order) => order.readyOnly
@@ -1445,15 +1425,6 @@ const HeldOrdersPanel = ({ isMobile, isOpen, onClose, initialType = 'dine-in', m
           </div>
         </div>
         <div className="space-y-1.5 border-t border-surface-100 bg-surface-50/30 px-3 py-2.5">
-          {!offline && order.kds?.currentStatus === 'dispatched' && !order.kds?.cashierAcknowledgedAt && (
-            <button
-              type="button"
-              onClick={() => handleReadyAcknowledgement(order)}
-              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
-            >
-              <CheckCircle2 size={14} /> Food ready — acknowledge
-            </button>
-          )}
           {!order.readyOnly && <>
           <div className={`grid gap-1.5 ${!offline && typeKey === 'delivery' ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <button
