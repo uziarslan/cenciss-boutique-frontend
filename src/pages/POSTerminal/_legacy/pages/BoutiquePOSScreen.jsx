@@ -11,10 +11,13 @@ import SearchableSelect from '../../../../components/UI/SearchableSelect';
 import CustomerRegistrationForm from '../../../../components/UI/CustomerRegistrationForm';
 import CustomerAddressBook, { formatCustomerAddress } from '../../../../components/UI/CustomerAddressBook';
 import useQueryState from '../../../../hooks/useQueryState';
+import { hasEffectivePermission } from '../../../../config/permissions';
+import usePromoQuote from '../hooks/usePromoQuote';
 
 const CATALOG_TTL = 1000 * 60 * 60 * 24 * 30;
 const inputCls = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100';
 const formatPKR = (value) => `PKR ${Number(value || 0).toLocaleString('en-PK', { maximumFractionDigits: 2 })}`;
+const transactionPromo = (quote) => quote ? { code: quote.code, name: quote.name, type: quote.type, value: quote.value, maxDiscount: quote.maxDiscount, amount: quote.amount } : undefined;
 const variantName = (variant) => [variant.product?.title || variant.title || 'Product', variant.title && variant.title !== 'Default Title' ? variant.title : ''].filter(Boolean).join(' · ');
 const catalogKey = (outletId) => `boutique_catalog_v1:${outletId || 'unknown'}`;
 const queueKey = (cashierId) => `boutique_retail_queue_v1:${cashierId || 'unknown'}`;
@@ -49,6 +52,22 @@ const BoutiquePOSScreen = () => {
   const [orderPaymentDrafts, setOrderPaymentDrafts] = useState({});
   const [discountMode, setDiscountMode] = useState('percent');
   const [discountValue, setDiscountValue] = useState('');
+  const [saleCustomer, setSaleCustomer] = useState(null);
+  const [online, setOnline] = useState(typeof navigator === 'undefined' || navigator.onLine);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [promoInput, setPromoInput] = useState('');
+  const [promoCode, setPromoCode] = useState('');
+  const [promoRetry, setPromoRetry] = useState(0);
+  const promoCartKey = JSON.stringify(cart.map((item) => ({ variantId: item.variantId, quantity: item.qty })));
+  const { quote: promoQuote, error: promoError, setQuote: setPromoQuote, setError: setPromoError, signature: promoSignature } = usePromoQuote({
+    code: promoCode, sessionId: session?._id, customerId: saleCustomer?._id, cartKey: promoCartKey, online, retry: promoRetry,
+  });
+  const clearPromo = () => { setPromoCode(''); setPromoInput(''); setPromoQuote(null); setPromoError(''); };
+  const applyPromo = () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code || !cart.length || !online) return;
+    setDiscountValue(''); setPromoQuote(null); setPromoError(''); setPromoCode(code); setPromoRetry((n) => n + 1);
+  };
   const [cashTendered, setCashTendered] = useState('');
   const [splitCash, setSplitCash] = useState('');
   const [cardLast4, setCardLast4] = useState('');
@@ -59,18 +78,17 @@ const BoutiquePOSScreen = () => {
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
   const [customerSaving, setCustomerSaving] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '', email: '', street: '', area: '', city: '' });
-  const [saleCustomer, setSaleCustomer] = useState(null);
   const [storeCreditCode, setStoreCreditCode] = useState('');
   const [storeCreditRecord, setStoreCreditRecord] = useState(null);
   const [storeCreditUse, setStoreCreditUse] = useState('');
   const [creditPanelOpen, setCreditPanelOpen] = useState(false);
   const [discountPanelOpen, setDiscountPanelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [online, setOnline] = useState(typeof navigator === 'undefined' || navigator.onLine);
   const [lastRefresh, setLastRefresh] = useState(null);
   const requestReceiptPrint = useReceiptPrint();
   const searchRef = useRef(null);
   const customerCreditLookupRef = useRef(0);
+  const promoAttemptRef = useRef(null);
   const syncQueueRef = useRef(() => {});
   const byBarcode = useMemo(() => new Map(catalog.filter((item) => item.barcode).map((item) => [String(item.barcode).toLowerCase(), item])), [catalog]);
   const customerOptions = useMemo(() => customerMatches.map((customer) => ({
@@ -338,6 +356,7 @@ const BoutiquePOSScreen = () => {
         variantId: variant._id,
         shopifyLocationId: variant.selectedLocationId || '',
         name: variantName(variant),
+        imageUrl: variant.imageUrl || variant.product?.imageUrl || '',
         sku: variant.sku || '',
         barcode: variant.barcode || '',
         unitPriceSnapshot: Number(variant.price || 0),
@@ -449,8 +468,11 @@ const BoutiquePOSScreen = () => {
   const maxDiscountAmount = Math.round((total * discountLimitPercent / 100 + Number.EPSILON) * 100) / 100;
   const discountInput = Math.max(0, Number(discountValue || 0));
   const discountPercent = discountMode === 'percent' ? discountInput : 0;
-  const discountAmount = Math.round(((discountMode === 'percent' ? total * discountInput / 100 : discountInput) + Number.EPSILON) * 100) / 100;
-  const discountExceedsLimit = discountAmount > maxDiscountAmount + 0.009;
+  const manualDiscountAmount = Math.round(((discountMode === 'percent' ? total * discountInput / 100 : discountInput) + Number.EPSILON) * 100) / 100;
+  const validPromo = promoQuote?.signature === promoSignature ? promoQuote : null;
+  const discountAmount = validPromo ? validPromo.amount : manualDiscountAmount;
+  const discountExceedsLimit = !validPromo && manualDiscountAmount > maxDiscountAmount + 0.009;
+  const canApplyPromo = Boolean(cashier && hasEffectivePermission(cashier, 'pos.applyPromo'));
   const amountDueBase = Math.max(0, Math.round((total - discountAmount + Number.EPSILON) * 100) / 100);
   const deliveryInitialAmount = deliveryOrderMode ? Math.max(0, Number(initialPaymentAmount || 0)) : 0;
   const requestedStoreCredit = storeCreditRecord ? Math.max(0, Math.min(amountDueBase, Number(storeCreditRecord.balance || 0), Number(storeCreditUse || 0))) : 0;
@@ -467,15 +489,19 @@ const BoutiquePOSScreen = () => {
 
   const checkout = async () => {
     if (!cart.length || !session?._id || !outletCode) return;
+    if (promoCode && (!online || !validPromo)) return toast.error('Verify the promo code before completing this sale.');
     if (discountExceedsLimit) return toast.error(`Discount exceeds your ${discountLimitPercent}% limit (${formatPKR(maxDiscountAmount)} maximum).`);
-    if (discountAmount >= total) return toast.error('Discount must be less than the sale subtotal.');
+    if (discountAmount > total || (discountAmount === total && !validPromo)) return toast.error('Discount must be less than the sale subtotal.');
     if (deliveryOrderMode && !deliveryAddress.trim()) return toast.error('Enter a delivery address before saving this order.');
     if (storeCreditApplied > 0 && !navigator.onLine) return toast.error('Store credit can only be used while online.');
     const cashValue = paymentMethod === 'split' ? splitCashAmount : paymentMethod === 'cash' ? Number(cashTendered || amountDue) : 0;
     if (!deliveryOrderMode && paymentMethod === 'cash' && cashValue < amountDue) return toast.error('Cash received is less than the amount due.');
     if (paymentMethod === 'split' && (splitCashAmount < 0 || splitCardAmount < 0)) return toast.error('Enter a valid cash portion.');
     const queuedAt = new Date().toISOString();
-    const clientTransactionId = makeId();
+    if (validPromo && promoAttemptRef.current?.signature !== promoSignature) {
+      promoAttemptRef.current = { signature: promoSignature, id: makeId() };
+    }
+    const clientTransactionId = validPromo ? promoAttemptRef.current.id : makeId();
     const sale = {
       clientTransactionId,
       customerId: saleCustomer?._id || undefined,
@@ -489,9 +515,10 @@ const BoutiquePOSScreen = () => {
       cashTendered: paymentMethod === 'split' ? Number(cashTendered || splitCashAmount) : cashValue,
       cashAmount: paymentMethod === 'split' ? splitCashAmount : undefined,
       cardAmount: paymentMethod === 'split' ? splitCardAmount : undefined,
-      discountAmount,
-      discountMode,
-      discountPercent,
+      discountAmount: validPromo ? 0 : discountAmount,
+      discountMode: validPromo ? 'amount' : discountMode,
+      discountPercent: validPromo ? 0 : discountPercent,
+      promoCode: validPromo?.code || undefined,
       cardLast4: cardLast4 || undefined,
       totalAmount: amountDue,
       items: cart.map((item) => ({
@@ -506,7 +533,7 @@ const BoutiquePOSScreen = () => {
         initialPayment: { amount: Number(initialPaymentAmount || 0), method: initialPaymentMethod, paymentId: makeId(), reference: initialPaymentReference },
       }),
     };
-    const showReceipt = ({ transactionNumber, status = 'completed', offline = false } = {}) => {
+    const showReceipt = ({ transactionNumber, status = 'completed', offline = false, confirmed = null } = {}) => {
       const cashAmount = paymentMethod === 'split' ? splitCashAmount : paymentMethod === 'cash' ? amountDue : 0;
       const cardAmount = paymentMethod === 'split' ? splitCardAmount : paymentMethod === 'card' ? amountDue : 0;
       void requestReceiptPrint({
@@ -526,8 +553,9 @@ const BoutiquePOSScreen = () => {
           taxAmount: 0,
           serviceChargeAmount: 0,
           discountAmount,
-          discountMode,
-          discountPercent,
+          discountMode: validPromo?.type || discountMode,
+          discountPercent: validPromo ? (validPromo.type === 'percent' ? validPromo.value : 0) : discountPercent,
+          promo: transactionPromo(validPromo),
           cashTendered: Number(sale.cashTendered || 0),
           cashAmount,
           cardAmount,
@@ -545,6 +573,19 @@ const BoutiquePOSScreen = () => {
             unitPrice: item.unitPriceSnapshot,
             lineTotal: item.unitPriceSnapshot * item.qty,
           })),
+          ...(confirmed && validPromo ? {
+            subtotal: confirmed.subtotal, totalAmount: confirmed.totalAmount,
+            discountAmount: confirmed.discountAmount, discountMode: confirmed.discountMode,
+            discountPercent: confirmed.discountPercent, promo: confirmed.promo,
+            items: (confirmed.items || []).map((item) => ({ ...item, sku: item.skuSnapshot, barcode: item.barcodeSnapshot,
+              unitPrice: item.listedUnitPrice ?? item.unitPrice,
+              lineTotal: (item.listedUnitPrice ?? item.unitPrice) * item.qty })),
+            paymentMethod: deliveryOrderMode ? 'delivery' : confirmed.paymentMethod || paymentMethod,
+            cashTendered: confirmed.cashTendered, cashAmount: confirmed.cashAmount, cardAmount: confirmed.cardAmount,
+            changeGiven: confirmed.changeGiven, storeCreditRedeemed: confirmed.storeCreditRedeemed,
+            storeCreditCode: confirmed.storeCreditCode, deliveryPayments: confirmed.deliveryPayments,
+            amountPaid: confirmed.amountPaid, balanceDue: confirmed.balanceDue,
+          } : {}),
         },
       });
     };
@@ -554,9 +595,11 @@ const BoutiquePOSScreen = () => {
       const response = await api.post(deliveryOrderMode ? '/api/pos/retail-delivery-orders' : '/api/pos/retail-sale', sale);
       const transaction = response.data?.data?.transaction;
       toast.success(deliveryOrderMode ? `Delivery order saved · ${transaction?.transactionNumber || ''}` : `Sale recorded · ${transaction?.transactionNumber || formatPKR(total)}`);
-      showReceipt({ transactionNumber: transaction?.transactionNumber, status: transaction?.status || 'completed' });
+      showReceipt({ transactionNumber: transaction?.transactionNumber, status: transaction?.status || 'completed', confirmed: transaction });
+      promoAttemptRef.current = null;
       setCart([]);
       setDiscountValue('');
+      clearPromo();
       setCashTendered('');
       setSplitCash('');
       setCardLast4('');
@@ -573,6 +616,11 @@ const BoutiquePOSScreen = () => {
       }
       if (storeCreditApplied > 0) {
         toast.error(error.response?.data?.message || 'Store credit could not be confirmed. Go online and retry; this sale was not queued offline.');
+        return;
+      }
+      if (promoCode) {
+        if (status && status < 500) promoAttemptRef.current = null;
+        toast.error(error.response?.data?.message || 'Promo could not be confirmed. This sale was not queued offline.');
         return;
       }
       if (status && status < 500) {
@@ -646,20 +694,27 @@ const BoutiquePOSScreen = () => {
         </div>
       </section>
 
-      <aside className="flex min-h-0 flex-col overflow-visible rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-200/60 lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:max-h-[calc(100vh-6rem)] lg:min-h-[520px] lg:overflow-hidden">
+      <aside className="flex min-h-0 flex-col overflow-visible rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-200/60 lg:sticky lg:top-20 lg:h-[calc(100dvh-6rem)] lg:overflow-hidden">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3.5">
           <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-50 text-indigo-700"><ShoppingBag size={19} /></span><div><h2 className="text-base font-extrabold tracking-tight text-slate-900">Current sale</h2><p className="mt-0.5 text-xs text-slate-500">{totalItems} item{totalItems === 1 ? '' : 's'} across {cart.length} line{cart.length === 1 ? '' : 's'}</p></div></div>
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">PKR</span>
         </div>
-        <div className="max-h-[38vh] min-h-[150px] flex-none divide-y divide-slate-100 overflow-y-auto px-4 lg:max-h-none lg:min-h-0 lg:flex-1">
+        <div role="region" aria-label="Products in current sale" tabIndex={0} className="max-h-[38vh] min-h-[150px] flex-none divide-y divide-slate-100 overflow-y-auto overscroll-contain px-4 lg:max-h-none lg:min-h-[min(180px,30%)] lg:flex-1">
           {cart.map((item) => <div key={item.key} className="py-3.5">
-            <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="line-clamp-2 text-sm font-bold leading-5 text-slate-900">{item.name}</p><p className="mt-1 truncate text-[11px] text-slate-500">{item.sku || item.barcode || 'No SKU'} <span className="px-1 text-slate-300">·</span> {formatPKR(item.unitPriceSnapshot)} each</p></div><button onClick={() => setCart((current) => current.filter((line) => line.key !== item.key))} className="-mr-1 rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" aria-label={`Remove ${item.name}`}><Trash2 size={15} /></button></div>
+            <div className="flex items-start gap-3">
+              <div className="relative grid h-16 w-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 text-slate-400">
+                <ShoppingBag size={19} aria-hidden="true" />
+                {item.imageUrl && <img src={item.imageUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+              </div>
+              <div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-bold leading-5 text-slate-900">{item.name}</p><p className="mt-1 truncate text-[11px] text-slate-500">SKU {item.sku || item.barcode || '—'}</p><p className="mt-0.5 text-[11px] text-slate-500">{formatPKR(item.unitPriceSnapshot)} each</p></div>
+              <button type="button" onClick={() => setCart((current) => current.filter((line) => line.key !== item.key))} className="-mr-1 shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" aria-label={`Remove ${item.name}`}><Trash2 size={15} /></button>
+            </div>
             <div className="mt-3 flex items-center justify-between"><div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1"><button onClick={() => setCart((current) => current.map((line) => line.key === item.key ? { ...line, qty: Math.max(1, line.qty - 1) } : line))} className="grid h-7 w-7 place-items-center rounded-md text-slate-600 transition hover:bg-white hover:text-indigo-700" aria-label={`Decrease ${item.name} quantity`}><Minus size={13} /></button><span className="min-w-7 text-center text-xs font-bold tabular-nums">{item.qty}</span><button onClick={() => setCart((current) => current.map((line) => line.key === item.key && (!online || !line.tracked || line.qty < line.availableSnapshot) ? { ...line, qty: line.qty + 1 } : line))} disabled={online && item.tracked && item.qty >= item.availableSnapshot} title={online && item.tracked && item.qty >= item.availableSnapshot ? `Only ${item.availableSnapshot} available` : undefined} className="grid h-7 w-7 place-items-center rounded-md text-slate-600 transition hover:bg-white hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40" aria-label={`Increase ${item.name} quantity`}><Plus size={13} /></button></div><span className="text-sm font-extrabold tabular-nums text-slate-900">{formatPKR(item.unitPriceSnapshot * item.qty)}</span></div>
           </div>)}
           {!cart.length && <div className="grid min-h-36 place-items-center py-6 text-center"><div><span className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-2xl bg-slate-100 text-slate-400"><ShoppingBag size={20} /></span><p className="text-sm font-semibold text-slate-600">Your sale is empty</p><p className="mt-1 text-xs text-slate-400">Scan a barcode or choose a product to begin.</p></div></div>}
         </div>
-        <div className="space-y-3 border-t border-slate-200 bg-slate-50/70 p-4 lg:min-h-0 lg:overflow-y-auto">
-          <div className="space-y-1.5 text-sm"><div className="flex justify-between text-slate-500"><span>Subtotal</span><span className="tabular-nums">{formatPKR(total)}</span></div>{discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>Discount{discountMode === 'percent' ? ` (${discountPercent}%)` : ''}</span><span className="tabular-nums">− {formatPKR(discountAmount)}</span></div>}</div>
+        <div role="region" aria-label="Sale totals and payment options" tabIndex={0} className="space-y-3 border-t border-slate-200 bg-slate-50/70 p-4 lg:min-h-0 lg:max-h-[55%] lg:flex-[0_1_auto] lg:overflow-y-auto lg:overscroll-contain">
+          <div className="space-y-1.5 text-sm"><div className="flex justify-between text-slate-500"><span>Subtotal</span><span className="tabular-nums">{formatPKR(total)}</span></div>{discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>{validPromo ? `Promo ${validPromo.code}` : `Discount${discountMode === 'percent' ? ` (${discountPercent}%)` : ''}`}</span><span className="tabular-nums">− {formatPKR(discountAmount)}</span></div>}</div>
           <div className="flex items-end justify-between rounded-xl bg-slate-900 px-4 py-3 text-white"><span className="text-xs font-semibold text-slate-300">Amount due</span><span className="text-xl font-extrabold tracking-tight tabular-nums">{formatPKR(amountDue)}</span></div>
           <button type="button" onClick={() => setDeliveryOrderMode((value) => !value)} aria-pressed={deliveryOrderMode} className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${deliveryOrderMode ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-200'}`}><Truck size={15} />{deliveryOrderMode ? 'Delivery order selected' : 'Save as delivery order'}</button>
           {deliveryOrderMode && <section className="space-y-2 rounded-xl border border-indigo-100 bg-white p-3">
@@ -680,9 +735,22 @@ const BoutiquePOSScreen = () => {
             <div className="grid grid-cols-2 gap-2"><FloatingInput label="Initial payment (PKR)" type="number" min="0" max={amountDueBase} step="0.01" value={initialPaymentAmount} onChange={(event) => setInitialPaymentAmount(event.target.value)} /><FloatingSelect label="Received by" options={[{ value: 'cash', label: 'Cash' }, { value: 'online-transfer', label: 'Online transfer' }, { value: 'cod', label: 'COD via courier' }]} value={initialPaymentMethod} onChange={setInitialPaymentMethod} searchable={false} containerClassName="text-xs" /></div>
             <FloatingInput label="Payment reference (optional)" value={initialPaymentReference} onChange={(event) => setInitialPaymentReference(event.target.value)} />
           </section>}
+          {canApplyPromo && <section className="overflow-hidden rounded-xl border border-indigo-100 bg-white" aria-label="Apply promo code">
+            <button type="button" onClick={() => setPromoOpen((v) => !v)} aria-expanded={promoOpen} className="flex w-full items-center justify-between px-3 py-2.5 text-left"><span className="flex items-center gap-2 text-xs font-bold text-slate-700"><Tag size={14} className="text-indigo-600" />{promoCode ? `Promo · ${promoCode}` : 'Apply promo code'}</span><ChevronDown size={15} className={`text-slate-400 transition ${promoOpen ? 'rotate-180' : ''}`} /></button>
+            {promoOpen && <div className="space-y-2 border-t border-slate-100 p-3">
+              {promoCode ? <>
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs"><b className="text-indigo-800">{promoCode}</b><button type="button" onClick={clearPromo} className="font-semibold text-indigo-700">Remove</button></div>
+                {validPromo ? <p className="text-xs font-semibold text-emerald-700">{validPromo.name} · {formatPKR(validPromo.amount)} off</p> : promoError ? <div className="text-xs text-rose-600" role="alert">{promoError} <button type="button" onClick={() => { setPromoError(''); setPromoRetry((n) => n + 1); }} className="font-bold underline">Retry</button></div> : <p className="text-xs text-slate-500">{online ? 'Checking promo for this cart…' : 'Connect to verify this promo.'}</p>}
+              </> : <>
+                <div className="flex gap-2"><FloatingInput label="Promo code" value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') applyPromo(); }} /><button type="button" onClick={applyPromo} disabled={!promoInput.trim() || !cart.length || !online} className="rounded-xl bg-indigo-600 px-3 text-xs font-bold text-white disabled:opacity-50">Apply</button></div>
+                <p className="text-[11px] text-slate-500">{manualDiscountAmount > 0 ? 'Applying a promo replaces the manual discount.' : 'One promo per sale. Store credit can be used with a promo.'}</p>
+              </>}
+            </div>}
+          </section>}
           {canDiscount && <section className="overflow-hidden rounded-xl border border-indigo-100 bg-white" aria-label="Apply sale discount">
-            <button type="button" onClick={() => setDiscountPanelOpen((open) => !open)} aria-expanded={discountPanelOpen} className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"><span className="flex items-center gap-2 text-xs font-bold text-slate-700"><Tag size={14} className="text-indigo-600" />{discountAmount ? `Discount · ${formatPKR(discountAmount)}` : 'Add a discount'}</span><ChevronDown size={15} className={`text-slate-400 transition ${discountPanelOpen ? 'rotate-180' : ''}`} /></button>
-            {discountPanelOpen && <div className="space-y-2 border-t border-slate-100 p-3"><div className="flex items-center justify-between gap-2"><span className="text-[10px] font-semibold text-slate-400">Up to {discountLimitPercent}% · {formatPKR(maxDiscountAmount)}</span></div>
+            <button type="button" onClick={() => setDiscountPanelOpen((open) => !open)} aria-expanded={discountPanelOpen} className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"><span className="flex items-center gap-2 text-xs font-bold text-slate-700"><Tag size={14} className="text-indigo-600" />{manualDiscountAmount && !promoCode ? `Discount · ${formatPKR(manualDiscountAmount)}` : 'Add a discount'}</span><ChevronDown size={15} className={`text-slate-400 transition ${discountPanelOpen ? 'rotate-180' : ''}`} /></button>
+            {discountPanelOpen && promoCode && <p className="border-t border-slate-100 p-3 text-xs text-slate-500">Remove the promo code to enter a manual discount.</p>}
+            {discountPanelOpen && !promoCode && <div className="space-y-2 border-t border-slate-100 p-3"><div className="flex items-center justify-between gap-2"><span className="text-[10px] font-semibold text-slate-400">Up to {discountLimitPercent}% · {formatPKR(maxDiscountAmount)}</span></div>
               <div className="grid grid-cols-[auto_1fr_auto] gap-2"><div className="flex rounded-lg bg-slate-100 p-1" role="group" aria-label="Discount type"><button type="button" onClick={() => { setDiscountMode('percent'); setDiscountValue(''); }} aria-pressed={discountMode === 'percent'} className={`grid h-9 w-10 place-items-center rounded-md text-xs font-bold ${discountMode === 'percent' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}`} aria-label="Percentage discount"><Percent size={15} /></button><button type="button" onClick={() => { setDiscountMode('amount'); setDiscountValue(''); }} aria-pressed={discountMode === 'amount'} className={`rounded-md px-2 text-xs font-bold ${discountMode === 'amount' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}`}>Rs</button></div><label className="sr-only" htmlFor="retail-sale-discount">{discountMode === 'percent' ? 'Discount percentage' : 'Discount amount in rupees'}</label><input id="retail-sale-discount" className={`${inputCls} py-2`} type="number" min="0" max={discountMode === 'percent' ? discountLimitPercent : maxDiscountAmount} step={discountMode === 'percent' ? '0.01' : '1'} value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} placeholder={discountMode === 'percent' ? '0%' : 'PKR 0'} disabled={!total} /><button type="button" onClick={() => setDiscountValue('')} disabled={!discountValue} className="rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-500 disabled:opacity-40">Clear</button></div>
               <p className={`text-[11px] ${discountExceedsLimit ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>{discountExceedsLimit ? `Discount is above your limit. Maximum is ${formatPKR(maxDiscountAmount)}.` : discountAmount > 0 ? `${formatPKR(discountAmount)} discount · ${formatPKR(amountDue)} due` : `Your role limit is ${discountLimitPercent}%.`}</p>
             </div>}
@@ -755,9 +823,11 @@ const BoutiquePOSScreen = () => {
           {!deliveryOrderMode && paymentMethod === 'split' && <div className="grid grid-cols-2 gap-2"><label className="text-xs font-semibold text-slate-600">Cash portion<input className={`${inputCls} mt-1 py-2`} type="number" min="0" max={amountDue} step="0.01" value={splitCash} onChange={(event) => setSplitCash(event.target.value)} /></label><label className="text-xs font-semibold text-slate-600">Card portion<input className={`${inputCls} mt-1 bg-slate-100 py-2`} type="number" readOnly value={splitCardAmount} /></label></div>}
           {!deliveryOrderMode && (paymentMethod === 'card' || paymentMethod === 'split') && <label className="block text-xs font-semibold text-slate-600">Card last four <span className="font-normal text-slate-400">(optional)</span><input className={`${inputCls} mt-1 py-2.5`} inputMode="numeric" maxLength={4} value={cardLast4} onChange={(event) => setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="••••" /></label>}
           {!deliveryOrderMode && paymentMethod === 'split' && <label className="block text-xs font-semibold text-slate-600">Cash received<input className={`${inputCls} mt-1 py-2.5`} type="number" min={splitCashAmount} step="0.01" value={cashTendered} onChange={(event) => setCashTendered(event.target.value)} placeholder={String(splitCashAmount)} /></label>}
-          <button onClick={checkout} disabled={!cart.length || busy || discountExceedsLimit || (deliveryOrderMode ? false : amountDue <= 0 && storeCreditApplied <= 0)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-sm shadow-indigo-200 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? <RefreshCw size={16} className="animate-spin" /> : deliveryOrderMode ? <Truck size={16} /> : <Check size={16} />}{busy ? 'Saving…' : deliveryOrderMode ? 'Save delivery order' : online ? 'Complete sale' : 'Save offline sale'}<span className="ml-auto tabular-nums">{formatPKR(deliveryOrderMode ? Number(initialPaymentAmount || 0) : amountDue)}</span></button>
           {queue.some((item) => item.syncError) && <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Some offline sales need attention. {queue.find((item) => item.syncError)?.syncError}</div>}
           {!!queue.length && <button onClick={syncQueue} disabled={!online || busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={14} />Sync {queue.length} queued sale{queue.length === 1 ? '' : 's'}</button>}
+        </div>
+        <div className="sticky bottom-0 z-10 shrink-0 rounded-b-2xl border-t border-slate-200 bg-slate-50 p-4 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] lg:static">
+          <button type="button" onClick={checkout} disabled={!cart.length || busy || discountExceedsLimit || (promoCode && (!online || !validPromo)) || (deliveryOrderMode ? false : amountDue <= 0 && storeCreditApplied <= 0 && !validPromo)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-sm shadow-indigo-200 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? <RefreshCw size={16} className="animate-spin" /> : deliveryOrderMode ? <Truck size={16} /> : <Check size={16} />}{busy ? 'Saving…' : deliveryOrderMode ? 'Save delivery order' : online ? 'Complete sale' : 'Save offline sale'}<span className="ml-auto tabular-nums">{formatPKR(deliveryOrderMode ? Number(initialPaymentAmount || 0) : amountDue)}</span></button>
         </div>
       </aside>
     </div>

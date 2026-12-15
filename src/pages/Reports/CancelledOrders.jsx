@@ -13,7 +13,7 @@ import {
   fmt, StatCard, ReportCard, ReportSectionHeader, ReportThead, ExportButton, ReportEmpty, ReportSkeleton,
 } from './ReportShared';
 import useQueryState from '../../hooks/useQueryState';
-import { discountRateFor } from './ReportDrillDrawer';
+import { discountRateFor, serviceChargeRateFor } from './ReportDrillDrawer';
 
 const fmtRate = (r) => String(+Number(r || 0).toFixed(2));
 const businessDateLabel = (businessDate, timestamp, timeFormat = 'h:mm a') => {
@@ -32,6 +32,7 @@ export const CancelledOrderDrawer = ({ order, onClose }) => {
   const open = !!order;
   const isItemCancellation = order?.cancellationType === 'items';
   const discountRate = discountRateFor(order);
+  const serviceRate = serviceChargeRateFor(order);
   return (
     <Portal>
       <div
@@ -116,6 +117,7 @@ export const CancelledOrderDrawer = ({ order, onClose }) => {
                 <div className="rounded-xl border border-slate-200 p-3 space-y-0.5 text-xs">
                   <div className="flex justify-between text-gray-500"><span>Subtotal</span><span className="tabular-nums">{fmt(order.subtotal)}</span></div>
                   {order.taxAmount > 0 && <div className="flex justify-between text-gray-500"><span>Tax{order.effectiveTaxRate ? ` (${fmtRate(order.effectiveTaxRate)}%)` : ''}</span><span className="tabular-nums">{fmt(order.taxAmount)}</span></div>}
+                  {order.serviceChargeAmount > 0 && <div className="flex justify-between text-gray-500"><span>Service Charge{serviceRate > 0 ? ` (${fmtRate(serviceRate)}%)` : ''}</span><span className="tabular-nums">{fmt(order.serviceChargeAmount)}</span></div>}
                   {order.discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>Discount{discountRate > 0 ? ` (${fmtRate(discountRate)}%)` : ''}</span><span className="tabular-nums">- {fmt(order.discountAmount)}</span></div>}
                   <div className="flex justify-between font-bold text-gray-900 pt-1 mt-1 border-t border-slate-200/70"><span>Total</span><span className="tabular-nums">{fmt(order.totalAmount)}</span></div>
                 </div>

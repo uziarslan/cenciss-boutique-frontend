@@ -225,7 +225,7 @@ const SalesTransactionDrawerContent = ({ order, onClose, onCancelled }) => {
                   </div>
                   <div className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
                     <div className="flex justify-between text-slate-500"><span>Subtotal</span><span className="tabular-nums">PKR {fmt(tx.subtotal)}</span></div>
-                    {tx.discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>Discount{tx.discountPercent ? ` (${fmtRate(tx.discountPercent)}%)` : ''}</span><span className="tabular-nums">− PKR {fmt(tx.discountAmount)}</span></div>}
+                    {tx.discountAmount > 0 && <div className="flex justify-between text-rose-600"><span>{tx.promo?.code ? `Promo ${tx.promo.code}` : `Discount${tx.discountPercent ? ` (${fmtRate(tx.discountPercent)}%)` : ''}`}</span><span className="tabular-nums">− PKR {fmt(tx.discountAmount)}</span></div>}
                     {tx.taxAmount > 0 && <div className="flex justify-between text-slate-500"><span>Tax{tx.effectiveTaxRate ? ` (${fmtRate(tx.effectiveTaxRate)}%)` : ''}</span><span className="tabular-nums">PKR {fmt(tx.taxAmount)}</span></div>}
                     <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-800"><span>Total</span><span className="tabular-nums">PKR {fmt(tx.totalAmount)}</span></div>
                   </div>

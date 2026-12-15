@@ -150,6 +150,23 @@ const NAV_SECTIONS = [
     group: 'Operations',
     items: [
       {
+        label: 'Promo Codes',
+        allKeys: ['promos.view', 'promos.manage'],
+        levels: [
+          { id: 'none', label: 'None', set: { 'promos.view': false, 'promos.manage': false } },
+          { id: 'view', label: 'View', set: { 'promos.view': true, 'promos.manage': false } },
+          { id: 'edit', label: 'Manage', set: { 'promos.view': true, 'promos.manage': true } },
+        ],
+      },
+      {
+        label: 'POS Promo Codes',
+        allKeys: ['pos.applyPromo'],
+        levels: [
+          { id: 'none', label: 'None', set: { 'pos.applyPromo': false } },
+          { id: 'apply', label: 'Apply', set: { 'pos.applyPromo': true } },
+        ],
+      },
+      {
         label: 'Customers',
         allKeys: ['customers.view', 'customers.edit'],
         levels: [

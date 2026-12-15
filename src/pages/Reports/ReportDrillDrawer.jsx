@@ -21,6 +21,14 @@ export const discountRateFor = (tx) => (
   Number(tx?.discountPercent) > 0 ? Number(tx.discountPercent) : 0
 );
 
+export const serviceChargeRateFor = (tx) => {
+  const explicit = Number(tx?.effectiveServiceChargeRate || tx?.serviceChargeRate || 0);
+  if (explicit > 0) return explicit;
+  const amount = Number(tx?.serviceChargeAmount || 0);
+  const subtotal = Number(tx?.subtotal || 0);
+  return amount > 0 && subtotal > 0 ? Math.round(amount / subtotal * 10000) / 100 : 0;
+};
+
 // One expandable transaction row.
 export const TxnRow = ({ tx, tz }) => {
   const [open, setOpen] = useState(false);
@@ -33,6 +41,7 @@ export const TxnRow = ({ tx, tz }) => {
   const isRefund = tx.isRefund || tx.status === 'refunded';
   const isHeld = tx.status === 'held';
   const discountRate = discountRateFor(tx);
+  const serviceRate = serviceChargeRateFor(detail);
 
   // Compact meta line: date · cashier · table · payment + card.
   const meta = [
@@ -116,9 +125,10 @@ export const TxnRow = ({ tx, tz }) => {
                 <span className="tabular-nums">PKR {fmt(detail.taxAmount)}</span>
               </div>
             )}
+            {detail.serviceChargeAmount > 0 && <div className="flex justify-between text-slate-500"><span>Service Charge{serviceRate > 0 ? ` (${fmtRate(serviceRate)}%)` : ''}</span><span className="tabular-nums">PKR {fmt(detail.serviceChargeAmount)}</span></div>}
             {detail.discountAmount > 0 && (
               <div className="flex justify-between text-rose-600">
-                <span>Discount{discountRate > 0 ? ` (${fmtRate(discountRate)}%)` : ''}</span>
+                <span>{detail.promo?.code ? `Promo ${detail.promo.code}` : `Discount${discountRate > 0 ? ` (${fmtRate(discountRate)}%)` : ''}`}</span>
                 <span className="tabular-nums">− PKR {fmt(detail.discountAmount)}</span>
               </div>
             )}

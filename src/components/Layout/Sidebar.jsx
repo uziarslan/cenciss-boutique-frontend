@@ -88,6 +88,7 @@ export const NAV_ITEMS = [
 
   { groupLabel: 'Operations' },
   { to: '/customers',       label: 'Customers',       icon: Users,           roles: ['owner', 'financeManager', 'purchaseManager', 'receivingStaff', 'cashier'] },
+  { to: '/promo-codes',     label: 'Promo Codes',     icon: Tag,             roles: ['owner', 'financeManager', 'purchaseManager', 'receivingStaff', 'cashier'] },
   { to: '/menu',            label: 'Menu Management',  icon: PackageOpen,     roles: OWNER,                                         feature: 'menu' },
   { to: '/store/stock',      label: 'Raw Materials',  icon: Warehouse,       roles: ['owner', 'purchaseManager', 'receivingStaff'], feature: 'store', activeMatch: '/store' },
   { to: '/production',       label: 'Manufacturing',  icon: Factory,         roles: ['owner', 'purchaseManager', 'receivingStaff'], activeMatch: '/production' },
@@ -137,6 +138,7 @@ export const buildPermChecks = (has) => ({
   '/vendors':                          () => has('vendors.manage'),
   '/products':                         () => has('products.manage'),
   '/customers':                        () => has('customers.view') || has('customers.edit'),
+  '/promo-codes':                      () => has('promos.view') || has('promos.manage'),
   '/purchases':                        () => ['purchases.view', 'purchases.create', 'purchases.post', 'purchases.edit', 'purchases.delete'].some(has),
   '/payments':                         () => ['payments.view', 'payments.record', 'payments.edit', 'payments.delete'].some(has),
   '/accounting/chart-of-accounts':     () => has('accounting.coa'),

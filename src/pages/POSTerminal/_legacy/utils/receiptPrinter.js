@@ -140,7 +140,7 @@ export const buildReceiptHtml = (
       ? discountPercent
       : (subtotal > 0 ? (discountAmount / subtotal) * 100 : 0))
     : 0;
-  const discountLabel = appliedDiscountPercent > 0
+  const discountLabel = transaction.promo?.code ? `Promo ${transaction.promo.code}` : appliedDiscountPercent > 0
     ? `Discount (${fmtRate(appliedDiscountPercent)}%)`
     : 'Discount';
 

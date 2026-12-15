@@ -24,6 +24,7 @@ const VendorList = lazy(() => import('./pages/Vendors/VendorList'));
 const VendorForm = lazy(() => import('./pages/Vendors/VendorForm'));
 const VendorDetail = lazy(() => import('./pages/Vendors/VendorDetail'));
 const Customers = lazy(() => import('./pages/Customers/Customers'));
+const PromoCodes = lazy(() => import('./pages/Promos/PromoCodes'));
 
 const ProductList = lazy(() => import('./pages/Products/ProductList'));
 const ProductForm = lazy(() => import('./pages/Products/ProductForm'));
@@ -231,6 +232,7 @@ const AppRoutes = () => (
 
         {/* ── Vendors ── */}
         <Route path="customers" element={Any(['customers.view', 'customers.edit'], <Customers />)} />
+        <Route path="promo-codes" element={Any(['promos.view', 'promos.manage'], <PromoCodes />)} />
         <Route path="vendors" element={F('purchasing', 'vendors.manage', <VendorList />)} />
         <Route path="vendors/new" element={F('purchasing', 'vendors.manage', <VendorForm />)} />
         <Route path="vendors/:id" element={F('purchasing', 'vendors.manage', <VendorDetail />)} />
